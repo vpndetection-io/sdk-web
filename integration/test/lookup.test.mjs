@@ -3,10 +3,12 @@
 // Nothing here pins a field COUNT. The tiers are asserted as a RELATION -
 // each one serves a superset of the tier below it - so a pricing change stays a
 // pricing change instead of arriving as a red build. What a served answer must
-// satisfy on every tier: `ip` always, and `is_vpn` on every answer but a free
-// key's basics, which `trial_expired` marks; a present flag is a real boolean; a field a higher tier serves is ABSENT on a lower one rather than
-// false; a populated detail object carries its documented keys; an empty one
-// means its flag is false.
+// satisfy on every tier: `ip` always, and `is_vpn` on every answer but the
+// basics past an organization's allowance, which `cap_reached` marks and the
+// client raises as `quota_exceeded` with the answer as its `result`; a present
+// flag is a real boolean; a field a higher tier serves is ABSENT on a lower one
+// rather than false; a populated detail object carries its documented keys; an
+// empty one means its flag is false.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -15,7 +17,7 @@ import { VPNDetection, VPNDetectionError, isBogon } from 'vpndetection-web';
 
 import {
     INSTALLED_VERSION, MEMBERS, PROBE, READS_NETWORK_MEMBERS, RESULT_PROP, SENDS_USER_AGENT, STAGING, USER_AGENT_KEYS,
-    answerFor, assertServedByTier, assertShape, clientFor, detailProp, flagProp,
+    answerFor, assertServedByTier, assertShape, clientFor, detailProp, flagProp, readLookup,
 } from '../lib/staging.mjs';
 import { MAX_RUNG, RUNGS, UNAUTH_RUNG, observableRungs, skipFor } from '../lib/tiers.mjs';
 
@@ -73,14 +75,13 @@ test('each tier serves a superset of the tier below', { skip: LADDER }, async ()
     let below = null;
     for (const rung of observableRungs()) {
         const fixture = await answerFor(rung);
-        // trial_expired marks a free-plan key's answers, and no other: it is not a
-        // field a tier serves.
-        const fields = new Set(Object.keys(fixture.result.raw).filter((f) => f !== 'trial_expired'));
+        // cap_reached marks every answer to a key, and no other: it is not a field a tier serves.
+        const fields = new Set(Object.keys(fixture.result.raw).filter((f) => f !== 'cap_reached'));
         console.log(`${rung.tier}: ${fields.size} fields`);
         if (below !== null) {
             for (const field of below.fields) {
                 // A free key's basics, past its organization's full answers for the day, leave out is_vpn.
-                const basics = rung.tier === 'free' && fixture.result.raw.trial_expired === true;
+                const basics = rung.tier === 'free' && fixture.capped;
                 if (basics && field === 'is_vpn') {
                     continue;
                 }
@@ -103,16 +104,17 @@ test('each tier serves a superset of the tier below', { skip: LADDER }, async ()
 
 const FREE_RUNG = RUNGS.find((rung) => rung.tier === 'free');
 
-test("a free-plan key's answer has every field or the basics, and says which", { skip: skipFor(FREE_RUNG) }, async () => {
-    const { result } = await answerFor(FREE_RUNG);
+test("a free-plan key's answer has every field or raises with the basics, and says which", { skip: skipFor(FREE_RUNG) }, async () => {
+    const { result, capped } = await answerFor(FREE_RUNG);
     const raw = result.raw;
 
-    assert.equal(typeof raw.trial_expired, 'boolean', 'a free-plan key answers trial_expired');
+    assert.equal(typeof raw.cap_reached, 'boolean', 'a key\'s answer carries cap_reached');
     // Every field on the organization's first lookups of the UTC day, and the basics
-    // after, without is_vpn: which half a run sees depends on that day's count.
-    assert.equal('is_hosting' in raw, !raw.trial_expired, 'is_hosting is served exactly while the day\'s full answers last');
-    assert.equal('is_vpn' in raw, !raw.trial_expired, 'is_vpn is served exactly while the day\'s full answers last');
-    assert.equal(typeof result.isVpn, 'boolean', 'isVpn stays a boolean, false where the answer has none');
+    // after, which raise quota_exceeded: which half a run sees depends on that day's count.
+    assert.equal(raw.cap_reached, capped, 'the lookup raised exactly when cap_reached is true');
+    assert.equal('is_hosting' in raw, !capped, 'is_hosting is served exactly while the day\'s full answers last');
+    assert.equal('is_vpn' in raw, !capped, 'is_vpn is served exactly while the day\'s full answers last');
+    assert.equal(typeof result.isVpn, capped ? 'undefined' : 'boolean', 'isVpn is absent where the answer has none');
 });
 
 test("a free-plan key's batch of two is refused as a bad request, once", { skip: skipFor(FREE_RUNG) }, async () => {
@@ -134,9 +136,16 @@ test("a free-plan key's batch of two is refused as a bad request, once", { skip:
 test("a free-plan key's batch of one is answered", { skip: skipFor(FREE_RUNG) }, async () => {
     const got = await clientFor(FREE_RUNG).lookupBatch([PROBE]);
 
-    const answer = got.get(PROBE);
-    assert.ok(!(answer instanceof Error), `${PROBE} failed: ${answer?.message}`);
-    assert.equal(typeof answer.raw.trial_expired, 'boolean');
+    // Past its day the entry is the raised quota_exceeded, whose result is the capped answer.
+    const { result, capped } = await readLookup(FREE_RUNG, async () => {
+        const entry = got.get(PROBE);
+        if (entry instanceof Error) {
+            throw entry;
+        }
+        return entry;
+    });
+    assert.equal(typeof result.raw.cap_reached, 'boolean');
+    assert.equal(result.raw.cap_reached, capped);
 });
 
 test('a field a higher tier serves is absent on a lower one, never false', { skip: LADDER }, async () => {
@@ -165,10 +174,9 @@ test('a field a higher tier serves is absent on a lower one, never false', { ski
                 continue;
             }
             if (field === 'is_vpn') {
-                // Typed boolean, so the answer that leaves it out, a free key's basics alone, reads it
-                // false while raw shows it was not served.
-                assert.equal(lower.result.raw.trial_expired, true, `${lower.rung.tier} serves no is_vpn and is not the basics`);
-                assert.equal(lower.result.isVpn, false, `${lower.rung.tier} has no is_vpn, so isVpn reads false`);
+                // The answer that leaves it out, a capped one alone, reads it absent, not false.
+                assert.equal(lower.capped, true, `${lower.rung.tier} serves no is_vpn and is not the basics`);
+                assert.equal(lower.result.isVpn, undefined, `${lower.rung.tier} has no is_vpn, so isVpn is absent`);
                 continue;
             }
             assert.ok(

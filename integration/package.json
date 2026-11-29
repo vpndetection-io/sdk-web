@@ -9,7 +9,7 @@
         "node": ">=22"
     },
     "dependencies": {
-        "vpndetection-web": "^1.0.0"
+        "vpndetection-web": "^2.0.0"
     },
     "scripts": {
         "test": "node --test test/*.test.mjs",
