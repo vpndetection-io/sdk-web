@@ -1,3 +1,5 @@
+import type { Result } from './types.js';
+
 /**
  * Why a request failed.
  *
@@ -6,6 +8,9 @@
  * `Retry-After`; retrying works. A spent quota carries no such header and
  * retrying will not help until the window rolls over or the limit is raised.
  * The header is the only thing that distinguishes them.
+ *
+ * `quota_exceeded` is also what an answer with `cap_reached` true raises, with
+ * status 200 and the answer as the error's `result`.
  */
 export type ErrorKind =
     | 'bad_request'
@@ -20,18 +25,49 @@ export class VPNDetectionError extends Error {
     readonly kind: ErrorKind;
     readonly status?: number;
     readonly retryAfterSeconds?: number;
+    /**
+     * The answer behind a `quota_exceeded` that carries one: a lookup whose key's organization has used
+     * its lookups with every field, so the answer has the basics and `capReached` true. Absent from every
+     * other error. A {@link CappedAnswerError} has it typed as always present.
+     */
+    declare readonly result?: Result;
 
-    constructor(kind: ErrorKind, message: string, status?: number, retryAfterSeconds?: number) {
+    constructor(kind: ErrorKind, message: string, status?: number, retryAfterSeconds?: number, result?: Result) {
         super(message);
         this.name = 'VPNDetectionError';
         this.kind = kind;
         this.status = status;
         this.retryAfterSeconds = retryAfterSeconds;
+        if (result !== undefined) {
+            this.result = result;
+        }
     }
 
     /** Whether retrying this exact request could succeed. */
     get retryable(): boolean {
         return this.kind === 'rate_limited' || this.kind === 'server_error' || this.kind === 'network';
+    }
+}
+
+/**
+ * A lookup answered with `cap_reached` true: the key's organization has used its lookups with every
+ * field, and the answer has the basics only. `kind` is `quota_exceeded`, status 200, never retryable
+ * and never retried; `result` is the answer, so a catch still has the basics. A batch entry's value is
+ * this error as a failing address's is. No client option turns it off: catching it is the one way to
+ * carry on.
+ */
+export class CappedAnswerError extends VPNDetectionError {
+    declare readonly result: Result;
+
+    constructor(result: Result) {
+        super(
+            'quota_exceeded',
+            'the organization\'s lookups with every field are used; this answer has the basics',
+            200,
+            undefined,
+            result,
+        );
+        this.name = 'CappedAnswerError';
     }
 }
 

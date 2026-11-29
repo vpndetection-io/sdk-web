@@ -1,36 +1,38 @@
 import type {
     AbuseContact, Asn as WireAsn, BitTorrentDetail, BotDetail, CarrierDetail, ClassDetail, Company, DnsResolverDetail,
     Location, LookupResponse as WireLookupResponse, ProxyDetail, PubproxyDetail, SatelliteDetail, SmtpDetail,
-    SshDetail, UserAgentVerdict, VpnDetail, WebDetail,
+    SshDetail, UserAgentVerdict, VpnDetail as WireVpnDetail, WebDetail,
 } from './generated/types.gen.js';
 
 export type {
     AbuseContact, BitTorrentDetail, BotDetail, CarrierDetail, ClassDetail, Company, DnsResolverDetail, Location,
-    ProxyDetail, PubproxyDetail, SatelliteDetail, SmtpDetail, SshDetail, UserAgentVerdict, VpnDetail, WebDetail,
+    ProxyDetail, PubproxyDetail, SatelliteDetail, SmtpDetail, SshDetail, UserAgentVerdict, WebDetail,
 };
 
 // Members every answer carries that an `Asn` written out by hand before 1.7.0
 // lacks. They stay optional in this type, so such code still compiles; the
 // client still refuses an answer without them. `Pick` fails to compile once the
 // spec drops either member, and the suite fails once it stops requiring them.
-// `type` went the other way in spec 2026.11.26: the wire may omit it, and it keeps
-// the `string` it had, which `toResult` reads an absent one as empty for. `is_vpn` did in
-// 2026.11.28, and keeps its `boolean` the same way: an absent one reads `false`.
+
+/**
+ * The attribution of an address to a provider. Every key is present when the object is
+ * populated, bar `method`, which no answer carries any more and this type no longer names.
+ */
+export type VpnDetail = Omit<WireVpnDetail, 'method'>;
 
 /**
  * The AS announcing an address. Every answer carries `country` and `rpki_status`. `type` is a
- * paid plan's, and a free key's full answers': the basics omit it, so it is an empty string in a
- * `Result`'s `asn` and absent from `raw.asn`, which holds what was served.
+ * paid plan's, and a free key's full answers': the basics omit it, so it is absent from a
+ * `Result`'s `asn` then, and from `raw.asn`.
  */
-export type Asn = Omit<WireAsn, 'country' | 'rpki_status' | 'type'>
-    & Partial<Pick<WireAsn, 'country' | 'rpki_status'>> & Required<Pick<WireAsn, 'type'>>;
+export type Asn = Omit<WireAsn, 'country' | 'rpki_status'> & Partial<Pick<WireAsn, 'country' | 'rpki_status'>>;
 
 /**
- * A lookup's answer as it came off the wire. `is_vpn` is absent from a free key's answer past its
- * organization's full answers for the day, when `trial_expired` is true, though it is typed `boolean`
- * as it was: `Result.isVpn` reads `false` then, and `raw` shows it was not served.
+ * A lookup's answer as it came off the wire. `is_vpn` is absent from an answer past its
+ * organization's allowance, when `cap_reached` is true, and such an answer raises
+ * `quota_exceeded` with this as the error's `result.raw`.
  */
-export type LookupResponse = Omit<WireLookupResponse, 'asn' | 'is_vpn'> & { asn?: Asn, is_vpn: boolean };
+export type LookupResponse = Omit<WireLookupResponse, 'asn'> & { asn?: Asn };
 
 /**
  * What a lookup answers.
@@ -39,9 +41,11 @@ export type LookupResponse = Omit<WireLookupResponse, 'asn' | 'is_vpn'> & { asn?
  * could not check", so `undefined` and `false` are genuinely different answers:
  * `undefined` is "not in your plan", `false` is "checked, and no". Use
  * `?? false` when you only care whether the address is flagged. The same holds
- * inside `location` and `asn`, whose paid members are absent from the basics, bar `asn.type`: its
- * type is `string`, so it reads as an empty string there. `isVpn` is typed the same way, and reads
- * `false` where the answer has no `is_vpn`.
+ * inside `location` and `asn`, whose paid members are absent from the basics, `asn.type`
+ * among them, and `isVpn`, which the basics leave out too.
+ *
+ * An answer with `capReached` true, which has the basics, is never returned: the call raises
+ * `quota_exceeded`, and that error's `result` is the answer.
  *
  * A detail object that is present but empty (`{}`, and `web`'s `[]`) means the
  * flag above it is false. A populated one always carries every one of its keys.
@@ -50,12 +54,11 @@ export interface Result {
     /** The address that was looked up, normalized. */
     ip: string;
     /**
-     * Whether the address is VPN infrastructure. Every answer carries this but one: a free key's
-     * answer past its organization's full answers for the day, when `trialExpired` is true, leaves
-     * it out. It reads `false` there, which means "not in this answer", never "not a VPN", and
-     * `raw.is_vpn` is absent.
+     * Whether the address is VPN infrastructure. Every answer carries this but one past its
+     * organization's allowance, when `capReached` is true, which leaves it out: `undefined`
+     * there means "not in this answer", never "not a VPN", and `raw.is_vpn` is absent.
      */
-    isVpn: boolean;
+    isVpn?: boolean;
     /**
      * Whether the address is reserved space (private, loopback, documentation and the like), which
      * this package answers locally without a request. A served answer carries the API's own `is_bogon`.
@@ -86,15 +89,11 @@ export interface Result {
      */
     isBot?: boolean;
     /**
-     * On answers to a key on the free plan only: `false` while its organization's lookups of the
-     * UTC day answer every field, `true` once those are used up and the answer has the basics,
-     * without `isVpn`.
-     */
-    trialExpired?: boolean;
-    /**
-     * On answers to a key on a paid plan only: `false` while the answer has every field, `true`
-     * once its organization's overage cap is reached and the answer has the basics and `isVpn`.
-     * Lookups answered past the cap are not billed.
+     * On every answer to a key: `false` while the answer has every field, `true` once its
+     * organization's allowance is used up and the answer has the basics, without `isVpn` and
+     * `asn.type`: a free key's full answers for the UTC day, a paid key's quota with overage off
+     * or its overage cap. Such an answer raises `quota_exceeded`, so a `true` is read from the
+     * error's `result`. Lookups answered past the allowance are not billed.
      */
     capReached?: boolean;
 
@@ -162,7 +161,7 @@ const RESULT_NAMES: Record<Exclude<keyof LookupResponse, 'is_bogon'>, Exclude<ke
     is_resproxy: 'isResproxy', is_dcproxy: 'isDcproxy', is_mobproxy: 'isMobproxy', is_pubproxy: 'isPubproxy',
     is_anycast: 'isAnycast', is_carrier: 'isCarrier', is_satellite: 'isSatellite', is_ssh: 'isSsh',
     is_smtp: 'isSmtp', is_web: 'isWeb', is_dns_resolver: 'isDnsResolver', is_bittorrent: 'isBittorrent',
-    is_bot: 'isBot', trial_expired: 'trialExpired', cap_reached: 'capReached', bot: 'bot', user_agent: 'userAgent',
+    is_bot: 'isBot', cap_reached: 'capReached', bot: 'bot', user_agent: 'userAgent',
     vpn: 'vpn', hosting: 'hosting', relay: 'relay', tor: 'tor', cdn: 'cdn', resproxy: 'resproxy', dcproxy: 'dcproxy',
     mobproxy: 'mobproxy', pubproxy: 'pubproxy', carrier: 'carrier', satellite: 'satellite', ssh: 'ssh', smtp: 'smtp',
     web: 'web', dns_resolver: 'dnsResolver', bittorrent: 'bittorrent', location: 'location', asn: 'asn',
@@ -175,16 +174,6 @@ export function toResult(body: WireLookupResponse): Result {
         if (from in body && body[from as keyof LookupResponse] !== undefined) {
             out[to] = body[from as keyof LookupResponse];
         }
-    }
-    // `Asn.type` keeps its `string`: the spec stopped requiring it and the basics omit it, so
-    // an absent one reads as empty here, in a copy that leaves `raw.asn` as served.
-    if (body.asn !== undefined && body.asn.type === undefined) {
-        out['asn'] = { ...body.asn, type: '' };
-    }
-    // `isVpn` keeps its `boolean` the same way: a free key past its day's full answers gets no `is_vpn`,
-    // which reads `false` here while `raw` shows it was not served.
-    if (body.is_vpn === undefined) {
-        out['isVpn'] = false;
     }
     out['isBogon'] = body.is_bogon === true;
     out['raw'] = body;

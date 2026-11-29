@@ -428,8 +428,10 @@ test('each type table covers every member of its generated type', async () => {
         BotDetail: shapes.BOT_DETAIL_TYPES, Company: shapes.COMPANY_TYPES, AbuseContact: shapes.ABUSE_CONTACT_TYPES,
         UserAgentVerdict: shapes.USER_AGENT_TYPES,
     };
+    // The spec still declares `vpn.method`, deprecated and never returned; the client reads none.
+    const dropped = { VpnDetail: ['method'] };
     for (const [name, table] of Object.entries(tables)) {
-        assert.deepEqual(Object.keys(table).sort(), members(name), name);
+        assert.deepEqual(Object.keys(table).sort(), members(name).filter((m) => !(dropped[name] ?? []).includes(m)), name);
     }
 });
 

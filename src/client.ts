@@ -9,7 +9,7 @@ import type {
 } from './generated/types.gen.js';
 
 import { bogonResult, isBogon, unmapped } from './bogon.js';
-import { errorFromEntry, VPNDetectionError } from './errors.js';
+import { CappedAnswerError, errorFromEntry, VPNDetectionError } from './errors.js';
 import { OauthApi } from './oauth.js';
 import { isBatch, isBatchError, isEntitlement, isLookup } from './shapes.js';
 import { isCacheStore, lifeMs, storeScope, StoreTier, type CacheStore } from './store.js';
@@ -33,7 +33,7 @@ export interface CacheOptions {
     max?: number;
     /**
      * How long an answer stays fresh, in whole milliseconds from 1. Default 1 hour. An answer
-     * marked `trialExpired` or `capReached` stays a minute at most.
+     * marked `capReached` stays a minute at most, and raises each time it is read.
      */
     ttlMs?: number;
     /**
@@ -49,9 +49,11 @@ export interface Options {
      * Your API key. Lookups need no key to try: the free plan answers each address's first
      * lookups of the day without one, with `ip`, `is_vpn`, the Tor and relay members,
      * `is_anycast`, `hostname`, `location` and `asn`. A free key answers your organization's first
-     * lookups each day with every field, then the same members without `is_vpn`, with no cap; a
-     * paid plan answers every field on every lookup. A batch needs a key on a paid plan.
-     * A key in a web page is readable by anyone who opens the page.
+     * lookups each day with every field, then the basics without `is_vpn`; a paid plan answers every
+     * field on every lookup until its quota or overage cap is reached, then the basics. An answer
+     * with the basics and `cap_reached` true raises `quota_exceeded`, carrying it as `result`.
+     * A batch needs a key on a paid plan. A key in a web page is readable by anyone who opens
+     * the page.
      */
     apiKey?: string;
     baseUrl?: string;
@@ -196,6 +198,10 @@ export class VPNDetection {
      * With `userAgent`, the answer is cached, stored and shared on the address and
      * that agent together: apart from the address's plain answer and from another
      * agent's. A bogon's answer carries no `userAgent`.
+     *
+     * An answer with `cap_reached` true, the basics your organization's allowance for every
+     * field leaves, raises `quota_exceeded`, never retried, with the answer as the error's
+     * `result`. It is cached a minute at most and raises on each read of it.
      */
     async lookup(ip: string, options: LookupOptions = {}): Promise<Result> {
         // First, or a bogon and a cached address would answer any value.
@@ -206,12 +212,14 @@ export class VPNDetection {
         if (isBogon(addr)) {
             return bogonResult(addr);
         }
+        // Raised here, past the cache and the retries: the answer is held and shared like any
+        // other, and each read of it raises again.
         if (this.cache === null) {
-            return this.serve(addr, agent, options);
+            return uncapped(await this.serve(addr, agent, options));
         }
-        return (await this.cache.fetch(cacheKey(addr, agent), {
+        return uncapped((await this.cache.fetch(cacheKey(addr, agent), {
             context: () => this.answer(addr, agent, options),
-        }))!;
+        }))!);
     }
 
     // A miss in memory: the store's answer if it holds one, else the API's, kept.
@@ -247,18 +255,18 @@ export class VPNDetection {
      * Deliberately NOT cached. The cache is keyed by address, and which
      * address this is IS the question: a device that moves between networks
      * would otherwise be told where it used to be. `userAgent` is sent as
-     * `lookup` sends it.
+     * `lookup` sends it. A capped answer raises as `lookup`'s does.
      */
     async myIp(options: LookupOptions = {}): Promise<Result> {
         const timeoutMs = checkTimeout(options.timeoutMs) ?? this.timeoutMs;
         const retries = checkRetries(options.retries) ?? this.retries;
         const agent = checkUserAgent(options.userAgent);
-        return withRetry(retries, async () => {
+        return uncapped(await withRetry(retries, async () => {
             const res = await deadline(timeoutMs, (signal) => lookupMyIp({
                 client: this.client, signal: signal, ...agentQuery(agent),
             }));
             return toResult(readable<LookupResponse>(res, isLookup));
-        });
+        }));
     }
 
     /**
@@ -304,7 +312,9 @@ export class VPNDetection {
      * to line two lists up. An address that fails carries its error as its value,
      * so one bad entry cannot lose the rest of the answers: the API reports a
      * per-entry failure with the status the single lookup would have answered,
-     * and a chunk that fails as a whole marks every address in it. A per-call
+     * and a chunk that fails as a whole marks every address in it. An entry
+     * answered with `cap_reached` true is that entry's `quota_exceeded`, with its
+     * answer as the error's `result`, fresh or cached. A per-call
      * `concurrency` below 1 is refused as `bad_request` before anything is sent.
      * An IPv4-mapped address is looked up as the IPv4 address it carries, and its
      * answer keyed as you passed it. The batch endpoint needs a paid plan:
@@ -396,8 +406,12 @@ export class VPNDetection {
         ]);
         // Reinstated in input order, under the addresses as passed: chunks
         // settle in completion order, and a caller iterating the map should see
-        // what they passed in.
-        return new Map(asked.map((ip) => [ip, out.get(unmapped(ip))!]));
+        // what they passed in. A capped answer is that address's error here, past
+        // the cache and the store, which hold it as the answer it is.
+        return new Map(asked.map((ip) => {
+            const entry = out.get(unmapped(ip))!;
+            return [ip, entry instanceof VPNDetectionError || entry.capReached !== true ? entry : new CappedAnswerError(entry)];
+        }));
     }
 
     // The addresses this batch leads that the store does not hold, in the order
@@ -462,6 +476,14 @@ export class VPNDetection {
         }
         return out;
     }
+}
+
+// The answer, or the error an answer with `cap_reached` true raises.
+function uncapped(result: Result): Result {
+    if (result.capReached === true) {
+        throw new CappedAnswerError(result);
+    }
+    return result;
 }
 
 interface Deferred<T> {

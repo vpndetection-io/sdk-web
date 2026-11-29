@@ -6,7 +6,7 @@ import { hasMembers } from './transport.js';
 
 export const LOOKUP_MEMBERS = ['ip'] as const;
 // A member an answer may omit and may never send as null: the spec required `is_vpn` until 2026.11.28,
-// and a free key past its organization's full answers for the day gets the basics without it.
+// and an answer past its organization's allowance (`cap_reached` true) has the basics without it.
 export const LOOKUP_NOT_NULL = ['is_vpn'] as const;
 export const LOCATION_MEMBERS = [
     'continent', 'continent_name', 'country', 'country_name', 'timezone', 'currency_code', 'currency_name',
@@ -43,11 +43,11 @@ export const LOOKUP_TYPES: Record<string, Kind> = {
     hosting: 'object', relay: 'object', tor: 'object', cdn: 'object', resproxy: 'object', dcproxy: 'object',
     mobproxy: 'object', pubproxy: 'object', carrier: 'object', satellite: 'object', ssh: 'object', smtp: 'object',
     web: 'array', dns_resolver: 'object', bittorrent: 'object', location: 'object', asn: 'object',
-    company: 'object', hostname: 'string', abuse: 'object', trial_expired: 'boolean', cap_reached: 'boolean',
+    company: 'object', hostname: 'string', abuse: 'object', cap_reached: 'boolean',
     is_bot: 'boolean', bot: 'object', user_agent: 'object',
 };
 export const VPN_DETAIL_TYPES: Record<string, Kind> = {
-    provider: 'string', provider_name: 'string', last_seen: 'date', confidence: 'string', method: 'string',
+    provider: 'string', provider_name: 'string', last_seen: 'date', confidence: 'string',
 };
 export const CLASS_DETAIL_TYPES: Record<string, Kind> = {
     provider: 'string', provider_name: 'string', confidence: 'string', last_seen: 'date',

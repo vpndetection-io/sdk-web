@@ -137,16 +137,39 @@ const DETAIL_KEYS = [
     'vpn', 'hosting', 'dcproxy', 'pubproxy', 'carrier', 'satellite', 'ssh', 'smtp', 'web', 'dns_resolver',
     'bittorrent', 'bot', 'location', 'asn', 'company', 'abuse', 'hostname',
 ];
-const EXPECT_KEYS = ['ip', 'isBogon', 'present', 'absent', 'emptyPresent', ...DETAIL_KEYS];
-// A member whose public type is a plain boolean: an answer without it reads false.
-const HELD = ['is_vpn'];
+const EXPECT_KEYS = ['ip', 'isBogon', 'present', 'absent', 'emptyPresent', 'raises', 'heldAbsent', ...DETAIL_KEYS];
+
+// The answer a lookup case is read from: the call's own, or, where the case says it raises, the
+// error's `result`, which must carry the whole answer as a catch is the one way to read it.
+async function answered(c, call) {
+    if (c.expect.raises === undefined) {
+        return call();
+    }
+    try {
+        await call();
+    } catch (err) {
+        assert.ok(err instanceof VPNDetectionError, `${c.name}: wrong error type`);
+        assert.equal(err.kind, c.expect.raises.kind, `${c.name}: kind`);
+        assert.equal(err.retryable, c.expect.raises.retryable, `${c.name}: retryable`);
+        assert.equal(err.status, c.expect.raises.status, `${c.name}: status`);
+        assert.equal(err.message, CAPPED, `${c.name}: message`);
+        assert.ok(err.result !== undefined, `${c.name}: the error carries the answer as its result`);
+        return err.result;
+    }
+    assert.fail(`${c.name}: the call must raise ${c.expect.raises.kind}`);
+}
+
+const CAPPED = 'the organization\'s lookups with every field are used; this answer has the basics';
 
 test('lookup preserves absent-versus-false across every plan shape', async () => {
     for (const c of data.lookup) {
         assert.deepEqual(Object.keys(c.expect).filter((k) => !EXPECT_KEYS.includes(k)), [], `${c.name}: unread expect keys`);
         const stub = stubFetch({ [c.body.ip]: { status: c.status, body: c.body } });
         const client = new VPNDetection({ fetch: stub.fetch });
-        const r = await client.lookup(c.body.ip);
+        const r = await answered(c, () => client.lookup(c.body.ip));
+        if (c.expect.raises !== undefined) {
+            assert.equal(stub.calls.length, 1, `${c.name}: a capped answer is never retried`);
+        }
 
         assert.equal(r.ip, c.expect.ip, c.name);
         assert.equal(r.isBogon, c.expect.isBogon, c.name);
@@ -155,22 +178,26 @@ test('lookup preserves absent-versus-false across every plan shape', async () =>
             assert.equal(r[camel(k)], v, `${c.name}: ${k} should be ${v}`);
         }
         for (const k of c.expect.absent ?? []) {
-            if (HELD.includes(k)) {
-                // `isVpn` is typed boolean, so an answer without it reads false; raw, as served, shows it was left out.
-                assert.equal(r[camel(k)], false, `${c.name}: ${k} is a held member, read as false`);
-                assert.ok(!(k in r.raw), `${c.name}: ${k} is among the members the wire left out`);
-            } else {
-                assert.equal(r[camel(k)], undefined, `${c.name}: ${k} must be ABSENT, not false`);
-            }
+            assert.equal(r[camel(k)], undefined, `${c.name}: ${k} must be ABSENT, not false`);
+        }
+        // A held member reads as the language's absence, never `false` or an empty string.
+        for (const k of c.expect.heldAbsent ?? []) {
+            const path = k.split('.');
+            // The parent is there, so an absent member is not an absent object.
+            const served = path.slice(0, -1).reduce((v, step) => v?.[step], r.raw);
+            assert.ok(path.length === 1 || typeof served === 'object' && served !== null, `${c.name}: ${k}'s parent was served`);
+            assert.ok(!(path.at(-1) in (path.length === 1 ? r.raw : served)), `${c.name}: the wire left ${k} out`);
+            const held = path.slice(0, -1).map(camel).reduce((v, step) => v?.[step], r);
+            assert.ok(path.length === 1 || typeof held === 'object' && held !== null, `${c.name}: ${k}'s parent was read`);
+            assert.equal((path.length === 1 ? r : held)[camel(path.at(-1))], undefined,
+                `${c.name}: ${k} must be absent, never false or empty`);
         }
         for (const k of c.expect.emptyPresent ?? []) {
             assert.deepEqual(r[camel(k)], {}, `${c.name}: ${k} must be present and empty`);
         }
         for (const obj of DETAIL_KEYS) {
             if (c.expect[obj] !== undefined) {
-                // The AS's type is typed string, so an answer without one reads it as empty; raw is as served.
-                const want = obj === 'asn' ? { ...c.expect.asn, type: c.expect.asn.type ?? '' } : c.expect[obj];
-                assert.deepEqual(r[camel(obj)], want, `${c.name}: ${obj}`);
+                assert.deepEqual(r[camel(obj)], c.expect[obj], `${c.name}: ${obj}`);
             }
         }
         if (c.expect.asn !== undefined) {
@@ -309,6 +336,62 @@ test('an entry error is classified by its status', async () => {
         assert.equal(got.get(ip).kind, kind, `${ip} should be ${kind}`);
     }
     assert.equal(stub.calls.length, c.expect.httpRequests);
+});
+
+// An entry answered with `cap_reached` true is that entry's error, as a failing address's is: the
+// batch itself returns, the entry's `result` is its answer, and nothing is retried.
+test('a capped entry is that entry\'s error and the batch returns', async () => {
+    const c = data.batch.find((b) => b.name === 'a-capped-entry-is-that-entrys-error');
+    const routes = Object.fromEntries(Object.entries(c.served).map(([ip, body]) => [ip, { body: body }]));
+    const stub = stubFetch(routes);
+    const client = new VPNDetection({ fetch: stub.fetch, retries: 2 });
+    const got = await client.lookupBatch(c.input);
+
+    assert.deepEqual([...got.keys()], c.expect.keys);
+    for (const ip of c.expect.keys) {
+        if (!c.expect.errorKeys.includes(ip)) {
+            assert.ok(!(got.get(ip) instanceof VPNDetectionError), `${ip} is answered`);
+            assert.equal(got.get(ip).raw.cap_reached, false, ip);
+            continue;
+        }
+        const err = got.get(ip);
+        assert.ok(err instanceof VPNDetectionError, `${ip} should carry its error`);
+        assert.equal(err.kind, c.expect.errorKinds[ip], ip);
+        assert.equal(err.retryable, c.expect.errorRetryable[ip], `${ip}: retryable`);
+        assert.equal(err.status, c.expect.errorStatus[ip], `${ip}: status`);
+        assert.equal(err.message, CAPPED, `${ip}: message`);
+        assert.equal(err.result.ip, c.expect.errorResultIp[ip], `${ip}: result`);
+        assert.deepEqual(err.result.raw, c.served[ip], `${ip}: the result is the entry's answer`);
+        assert.equal(err.result.isVpn, undefined, `${ip}: a held member stays absent`);
+    }
+    assert.equal(stub.calls.length, c.expect.httpRequests);
+});
+
+// The cache holds a capped answer for a minute at most, and each hit raises again, a lookup's and a
+// batch entry's alike, with no request.
+test('a capped answer raises again from the cache', async () => {
+    const c = data.batch.find((b) => b.name === 'a-capped-answer-raises-again-from-cache');
+    const [ip] = c.input;
+    const routes = Object.fromEntries(Object.entries(c.served).map(([addr, body]) => [addr, { body: body }]));
+    const stub = stubFetch(routes);
+    const client = new VPNDetection({ fetch: stub.fetch });
+
+    for (let i = 0; i < c.repeat; i++) {
+        await assert.rejects(() => client.lookup(ip), (err) => {
+            assert.equal(err.kind, c.expect.errorKinds[ip], `lookup ${i}`);
+            assert.deepEqual(err.result.raw, c.served[ip], `lookup ${i}: result`);
+            return true;
+        });
+    }
+    for (let i = 0; i < c.repeat; i++) {
+        const got = await client.lookupBatch(c.input);
+        assert.deepEqual([...got.keys()], c.expect.keys);
+        assert.equal(got.get(ip).kind, c.expect.errorKinds[ip], `batch ${i}`);
+        assert.deepEqual(got.get(ip).result.raw, c.served[ip], `batch ${i}: result`);
+    }
+    assert.equal(stub.calls.length, c.expect.httpRequests, 'one request holds every hit');
+    const left = client.cache.getRemainingTTL(ip);
+    assert.ok(left > 0 && left <= c.expect.maxTtlSeconds * 1000, `held ${left} ms`);
 });
 
 test('two clients never share a cached answer', async () => {

@@ -91,8 +91,8 @@ test('dist loads as a module in a page, with nothing of Node to lean on', async 
         };
     });
     assert.deepEqual(loaded.exports, [
-        'DEFAULT_BASE_URL', 'OauthAccessDeniedError', 'OauthApi', 'OauthError', 'OauthExpiredTokenError',
-        'VPNDetection', 'VPNDetectionError', 'isBogon',
+        'CappedAnswerError', 'DEFAULT_BASE_URL', 'OauthAccessDeniedError', 'OauthApi', 'OauthError',
+        'OauthExpiredTokenError', 'VPNDetection', 'VPNDetectionError', 'isBogon',
     ]);
     assert.equal(loaded.process, 'undefined');
     assert.equal(loaded.secure, true);
@@ -167,15 +167,28 @@ test('a 429 reads its exposed Retry-After as a throttle', async () => {
     assert.deepEqual(got, { kind: 'rate_limited', retryAfterSeconds: 7, status: 429 });
 });
 
-// A free key past its organization's full answers for the day gets the basics, without is_vpn: it
-// reads false in a page too, while raw shows the answer left it out.
-test('an answer without is_vpn reads false, and raw shows it was left out', async () => {
+// A free key past its organization's full answers for the day gets the basics, without is_vpn and with
+// cap_reached: the lookup raises quota_exceeded in a page too, the error carries the answer, and
+// isVpn is absent there while raw shows the answer left it out.
+test('a capped answer raises quota_exceeded in a page, its result has the basics and no isVpn', async () => {
     const got = await page.evaluate(async (api) => {
         const { VPNDetection } = await import('/dist/index.js');
-        const result = await new VPNDetection({ baseUrl: api, apiKey: 'pk_smoke', cache: false }).lookup('146.70.116.130');
-        return { isVpn: result.isVpn, served: 'is_vpn' in result.raw, trialExpired: result.trialExpired };
+        try {
+            await new VPNDetection({ baseUrl: api, apiKey: 'pk_smoke', cache: false }).lookup('146.70.116.130');
+            return 'answered';
+        } catch (err) {
+            const result = err.result;
+            return {
+                kind: err.kind, status: err.status, retryable: err.retryable, message: err.message,
+                isVpn: result.isVpn, served: 'is_vpn' in result.raw, capReached: result.capReached,
+            };
+        }
     }, API);
-    assert.deepEqual(got, { isVpn: false, served: false, trialExpired: true });
+    assert.deepEqual(got, {
+        kind: 'quota_exceeded', status: 200, retryable: false,
+        message: 'the organization\'s lookups with every field are used; this answer has the basics',
+        isVpn: undefined, served: false, capReached: true,
+    });
 });
 
 // No Retry-After is a keyless lookup past its address's allowance for the day: sent once, whatever
@@ -323,7 +336,7 @@ async function answer(route) {
         return json(429, { error: 'lookups without an API key are used up for today' });
     }
     if (url.pathname === '/146.70.116.130') {
-        return json(200, { ip: '146.70.116.130', is_relay: false, is_tor: false, trial_expired: true });
+        return json(200, { ip: '146.70.116.130', is_relay: false, is_tor: false, cap_reached: true });
     }
     if (/^\/45\.83\.91\.\d+$/.test(url.pathname)) {
         return json(200, { ip: url.pathname.slice(1), is_vpn: true });

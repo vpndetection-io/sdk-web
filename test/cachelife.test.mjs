@@ -1,6 +1,7 @@
-// A free key's basics and a reached cap's answer can change as soon as the organization's
-// UTC day, plan or cap does, so it is cached for a minute at most, in memory and in a
-// store, rather than for the client's TTL.
+// An answer past a reached cap, a free key's full answers for the day or a paid key's quota, can
+// change as soon as the organization's UTC day, plan or cap does, so it is cached for a minute at
+// most, in memory and in a store, rather than for the client's TTL, and raises each time it is read.
+// Only `cap_reached` shortens it.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -12,9 +13,10 @@ const MINUTE = 60 * 1000;
 
 const FLAGS = {
     '45.83.91.1': {},
-    '45.83.91.2': { trial_expired: false, cap_reached: false },
-    '45.83.91.3': { trial_expired: true },
-    '45.83.91.4': { cap_reached: true },
+    '45.83.91.2': { cap_reached: false },
+    '45.83.91.3': { cap_reached: true },
+    // A member no answer carries any more: it shortens nothing.
+    '45.83.91.4': { trial_expired: true },
 };
 
 // Answers a lookup and a batch with each address's flags, counting requests.
@@ -48,9 +50,8 @@ const CASES = [
     ['45.83.91.1', HOUR, HOUR],
     ['45.83.91.2', HOUR, HOUR],
     ['45.83.91.3', HOUR, MINUTE],
-    ['45.83.91.4', HOUR, MINUTE],
+    ['45.83.91.4', HOUR, HOUR],
     ['45.83.91.3', 5000, 5000],
-    ['45.83.91.4', 5000, 5000],
     ['45.83.91.1', 5000, 5000],
 ];
 
@@ -60,10 +61,16 @@ for (const how of ['lookup', 'lookupBatch']) {
             const store = recordingStore();
             const client = new VPNDetection({ fetch: api().fetch, cache: { ttlMs: ttlMs, store: store } });
 
+            const capped = FLAGS[ip].cap_reached === true;
             if (how === 'lookup') {
-                await client.lookup(ip);
+                if (capped) {
+                    await assert.rejects(() => client.lookup(ip), (err) => err.kind === 'quota_exceeded');
+                } else {
+                    await client.lookup(ip);
+                }
             } else {
-                await client.lookupBatch([ip, '45.83.91.1']);
+                const got = await client.lookupBatch([ip, '45.83.91.1']);
+                assert.equal(got.get(ip) instanceof VPNDetectionError, capped, `${ip} is an error exactly when capped`);
             }
 
             const left = client.cache.getRemainingTTL(ip);
@@ -73,14 +80,18 @@ for (const how of ['lookup', 'lookupBatch']) {
     });
 }
 
-test('a reduced answer is still cached, so a repeat sends nothing', async () => {
+test('a capped answer is still cached, so a repeat sends nothing and raises again', async () => {
     const server = api();
     const client = new VPNDetection({ fetch: server.fetch });
 
-    await client.lookup('45.83.91.3');
-    const again = await client.lookup('45.83.91.3');
+    for (let i = 0; i < 3; i++) {
+        await assert.rejects(() => client.lookup('45.83.91.3'), (err) => {
+            assert.equal(err.kind, 'quota_exceeded', `read ${i}`);
+            assert.equal(err.result.capReached, true, `read ${i}`);
+            return true;
+        });
+    }
 
-    assert.equal(again.trialExpired, true);
     assert.equal(server.state.requests, 1);
 });
 

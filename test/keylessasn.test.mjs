@@ -1,8 +1,8 @@
 // The basics, with a key or without one, carry no `type` on their AS: the spec stopped
 // requiring it in 2026.11.26. The client reads such an answer, in a lookup, a batch entry, the
-// cache and a store, and `Asn.type` keeps the `string` it had: a `Result` reads an absent one as an
-// empty string, while `raw` shows what was served. A present one reads as served, and one of the
-// wrong JSON type, or null, is still no answer.
+// cache and a store, and `Asn.type` is absent from a `Result` too, never an empty string, as it is
+// from `raw`. A present one reads as served, and one of the wrong JSON type, or null, is still no
+// answer.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -40,8 +40,9 @@ function api(reply) {
 const client = (server, options = {}) => new VPNDetection({ fetch: server.fetch, retries: 2, ...options });
 
 function assertKeyless(result, label) {
-    assert.deepEqual(result.asn, { ...ASN, type: '' }, `${label}: asn reads with an empty type`);
-    assert.equal(typeof result.asn.type, 'string', `${label}: type stays a string`);
+    assert.deepEqual(result.asn, ASN, `${label}: asn reads as served`);
+    assert.equal(result.asn.type, undefined, `${label}: type is absent, never an empty string`);
+    assert.ok(!('type' in result.asn), `${label}: asn has no type member`);
     assert.deepEqual(result.raw.asn, ASN, `${label}: raw.asn is what was served`);
     assert.ok(!('type' in result.raw.asn), `${label}: raw.asn has no type`);
 }
@@ -131,18 +132,9 @@ test('the AS type is an optional member of the generated type, and listed as nev
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const PROGRAM = `${ROOT}held-asn-type-check.ts`;
 
-// Typed as the previous release typed them: each assignment is a compile error once `type` moves.
-const SOURCE = `
-import type { Asn, LookupResponse, Result } from './dist/index.js';
-
-export function held(r: Result, raw: LookupResponse, asn: Asn): void {
-    const types: string[] = [asn.type, r.asn!.type, r.raw.asn!.type, raw.asn!.type];
-    const whole: Asn = { asn: 1, name: '', domain: '', type: '', prefix: '', country: '', rpki_status: '' };
-    void [types, whole];
-}
-`;
-
-test('a program typed against the previous release still compiles: Asn.type stays a string', () => {
+// `type` is `string | undefined`: a hand-written `Asn` may leave it out or give it, and reading one as always
+// present is a compile error.
+function compileErrors(source) {
     const options = {
         target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext,
         strict: true, noEmit: true, skipLibCheck: true, types: [], lib: ['lib.es2022.d.ts', 'lib.dom.d.ts'],
@@ -150,12 +142,31 @@ test('a program typed against the previous release still compiles: Asn.type stay
     const host = ts.createCompilerHost(options);
     const read = host.getSourceFile.bind(host);
     host.getSourceFile = (name, ...rest) => (
-        name === PROGRAM ? ts.createSourceFile(name, SOURCE, ts.ScriptTarget.ES2022) : read(name, ...rest)
+        name === PROGRAM ? ts.createSourceFile(name, source, ts.ScriptTarget.ES2022) : read(name, ...rest)
     );
     const exists = host.fileExists.bind(host);
     host.fileExists = (name) => name === PROGRAM || exists(name);
 
     const program = ts.createProgram([PROGRAM], options, host);
-    const errors = ts.getPreEmitDiagnostics(program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n'));
-    assert.deepEqual(errors, []);
+    return ts.getPreEmitDiagnostics(program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n'));
+}
+
+test('Asn.type is string or undefined: an Asn written out may omit it', () => {
+    assert.deepEqual(compileErrors(`
+import type { Asn, LookupResponse, Result } from './dist/index.js';
+
+export function held(r: Result, raw: LookupResponse, asn: Asn): void {
+    const types: (string | undefined)[] = [asn.type, r.asn?.type, r.raw.asn?.type, raw.asn?.type];
+    const bare: Asn = { asn: 1, name: '', domain: '', prefix: '' };
+    const typed: Asn = { asn: 1, name: '', domain: '', type: '', prefix: '', country: '', rpki_status: '' };
+    void [types, bare, typed];
+}
+`), []);
+    assert.match(compileErrors(`
+import type { Asn } from './dist/index.js';
+
+export function held(asn: Asn): string {
+    return asn.type;
+}
+`).join('\n'), /undefined/);
 });
