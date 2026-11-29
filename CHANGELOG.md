@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.0 - 2026-11-29
+
+### Breaking changes
+
+- A capped answer raises quota_exceeded; trialExpired and vpn.method go; isVpn and asn.type read absent ([`ab2b26d`](https://github.com/vpndetection-io/sdk-web/commit/ab2b26d51dc2c430d1499b4deaf50bd028d30cf8))
+
 ## 1.10.0 - 2026-11-29
 
 ### Features
