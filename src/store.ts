@@ -65,8 +65,8 @@ export class StoreTier {
 /**
  * How long an answer stays cached: the TTL, or at most a minute for one marked
  * `trialExpired` or `capReached`, which can change as soon as the organization's
- * trial, plan or cap does. Still cached, so a busy page past its trial does not send
- * every repeat to the API.
+ * UTC day, plan or cap does. Still cached, so a busy page past its day's full answers
+ * does not send every repeat to the API.
  */
 export function lifeMs(result: Result, ttlMs: number): number {
     if (result.trialExpired === true || result.capReached === true) {

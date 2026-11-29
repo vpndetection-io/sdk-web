@@ -1,4 +1,4 @@
-// An Unlimited answer, with a key or without one, carries no `type` on its AS: the spec stopped
+// The basics, with a key or without one, carry no `type` on their AS: the spec stopped
 // requiring it in 2026.11.26. The client reads such an answer, in a lookup, a batch entry, the
 // cache and a store, and `Asn.type` keeps the `string` it had: a `Result` reads an absent one as an
 // empty string, while `raw` shows what was served. A present one reads as served, and one of the

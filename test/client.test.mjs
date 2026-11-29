@@ -311,7 +311,7 @@ test('myEntitlement is not cached', async () => {
     const t = countingFetch({
         org_id: 'f32191d0-ef02-450e-a505-eb5814c35cab',
         apikey: { id: '10c2b437-3aa2-4a63-bd17-8e7c8c7f0def', expires: null, allowed_cidrs: [] },
-        plan: { key: 'free', name: 'Unlimited', tier: 'free' },
+        plan: { key: 'free', name: 'Free', tier: 'free' },
         usage: {
             requests: 1, quota: 2, hard_limit: 2,
             window_start: '2026-09-01T00:00:00Z', window_end: '2026-10-01T00:00:00Z',

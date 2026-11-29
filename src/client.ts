@@ -46,9 +46,11 @@ export interface CacheOptions {
 
 export interface Options {
     /**
-     * Your API key. Without one a lookup is on Unlimited, the free plan: `ip`,
-     * `is_vpn`, the Tor and relay members, `is_anycast`, `hostname`, `location`
-     * and `asn`, with no daily or monthly cap. A batch needs a key on a paid plan.
+     * Your API key. Lookups need no key to try: the free plan answers each address's first
+     * lookups of the day without one, with `ip`, `is_vpn`, the Tor and relay members,
+     * `is_anycast`, `hostname`, `location` and `asn`. A free key answers your organization's first
+     * lookups each day with every field, then the same members without `is_vpn`, with no cap; a
+     * paid plan answers every field on every lookup. A batch needs a key on a paid plan.
      * A key in a web page is readable by anyone who opens the page.
      */
     apiKey?: string;
@@ -81,9 +83,9 @@ export interface CallOptions {
 export interface LookupOptions extends CallOptions {
     /**
      * The `User-Agent` of the client that came from this address. With every field, on a paid
-     * plan or the trial, the answer's `userAgent` then names the agent it claims to be and whether
-     * this address bears that out. The empty string sends none, and a longer one than the API's
-     * 1024 characters is sent whole for the API to cut.
+     * plan or a free key's full answers, the answer's `userAgent` then names the agent it claims
+     * to be and whether this address bears that out. The empty string sends none, and a longer
+     * one than the API's 1024 characters is sent whole for the API to cut.
      */
     userAgent?: string;
 }
@@ -271,9 +273,10 @@ export class VPNDetection {
      *
      * Usage counts against the ALLOWANCE WINDOW - on a paid plan the
      * anniversary of the subscription, not the calendar month and not the
-     * billing period, and on the free plan the trial - and it is the same
-     * number a lookup is gated on. It can lag by a few seconds, because
-     * requests are counted in memory and flushed in aggregate.
+     * billing period, and on the free plan the UTC day's lookups answered
+     * with every field - and it is the same number a lookup is gated on. It
+     * can lag by a few seconds, because requests are counted in memory and
+     * flushed in aggregate.
      *
      * Deliberately NOT cached: the whole point is what has been spent, and a
      * cached answer is a wrong one within seconds of the next request.
@@ -504,8 +507,8 @@ function checkApiKey(apiKey: unknown): string | undefined {
 
 /**
  * A cache size or TTL refused where it is set, `null` reading as unset. lru-cache
- * reads a zero or NaN TTL as none, which would keep every answer for good, a spent
- * trial's included, and a zero size as no bound; anything else not whole it throws
+ * reads a zero or NaN TTL as none, which would keep every answer for good, a free
+ * key's basics included, and a zero size as no bound; anything else not whole it throws
  * a bare TypeError for.
  */
 function checkCacheOption(name: 'max' | 'ttlMs', value: number | null | undefined): number | undefined {

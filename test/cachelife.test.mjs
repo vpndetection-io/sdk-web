@@ -1,5 +1,5 @@
-// A spent trial's or a reached cap's answer can change as soon as the organization's
-// trial, plan or cap does, so it is cached for a minute at most, in memory and in a
+// A free key's basics and a reached cap's answer can change as soon as the organization's
+// UTC day, plan or cap does, so it is cached for a minute at most, in memory and in a
 // store, rather than for the client's TTL.
 
 import assert from 'node:assert/strict';
