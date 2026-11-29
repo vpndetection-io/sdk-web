@@ -19,7 +19,7 @@ Or, with no build step, import it from jsDelivr in a module script:
 
 ```html
 <script type="module">
-    import { VPNDetection } from 'https://cdn.jsdelivr.net/npm/vpndetection-web@1/+esm';
+    import { VPNDetection } from 'https://cdn.jsdelivr.net/npm/vpndetection-web@2/+esm';
 
     const me = await new VPNDetection().myIp();
     console.log(me.isVpn);
@@ -30,25 +30,34 @@ It runs in Chrome and Edge 109, Firefox 115 ESR and Safari 16.4 or newer. TypeSc
 
 ## Usage
 
-**Lookups need no API key to try:** the free plan answers each address's first lookups of the day without one, with `ip`, `is_vpn`, Tor and relay detection, `is_anycast`, `hostname` (the reverse DNS name), and country-level `location` and `asn` with the AS's country and RPKI status. A free API key answers your organization's first lookups each day with every field, and the basics with no cap. The Data plan answers every field on every lookup. In a page the address calling is the visitor's, so `myIp` tells you about the visitor:
+**Lookups need no API key to try:** the free plan answers each address's first lookups of the day without one, with `ip`, `is_vpn`, Tor and relay detection, `is_anycast`, `hostname` (the reverse DNS name), and country-level `location` and `asn` with the AS's country and RPKI status. A free API key answers your organization's first lookups each day with every field; past them a lookup raises `quota_exceeded`, with the basics in the error. The Data plan answers every field on every lookup until its quota or overage cap is reached. In a page the address calling is the visitor's, so `myIp` tells you about the visitor:
 
 ```js
-import { VPNDetection } from 'vpndetection-web';
+import { VPNDetection, VPNDetectionError } from 'vpndetection-web';
 
 const client = new VPNDetection();
 
 const me = await client.myIp();
 console.log(me.isVpn);       // is this visitor on a VPN?
 
-const result = await client.lookup('45.83.91.1');
-console.log(result.isVpn);              // true
-console.log(result.location?.country);  // the ISO 3166 country code
-console.log(result.asn?.name);          // who runs the announcing network
+try {
+    const result = await client.lookup('45.83.91.1');
+    console.log(result.isVpn);              // true
+    console.log(result.location?.country);  // the ISO 3166 country code
+    console.log(result.asn?.name);          // who runs the announcing network
+} catch (err) {
+    if (err instanceof VPNDetectionError && err.kind === 'quota_exceeded') {
+        // The allowance is used up. With a key, err.result has the basics.
+        console.log(err.result?.location?.country);
+    } else {
+        throw err;
+    }
+}
 ```
 
 ### With an API key
 
-Where the key stays private (see above), a paid plan answers every field: `is_hosting`, `is_cdn`, `is_bot` and the four proxy flags as well, the carrier and satellite flags, the five service flags (SSH, SMTP, web, DNS resolver and BitTorrent), `bot` (whose bot it is and whether its operator vouches for the address), `user_agent` (whether a user agent you send is borne out by the address: see below), city-level `location`, the AS's `type`, the `company` and the `abuse` contact, and the provider (its ID and its name), confidence and last-seen detail behind each flag. Its quotas differ only in how many lookups they include, and a free key answers your organization's first lookups each day with every field. Create a key in the [console](https://app.vpndetection.io), then pass it in:
+Where the key stays private (see above), a paid plan answers every field: `is_hosting`, `is_cdn`, `is_bot` and the four proxy flags as well, the carrier and satellite flags, the five service flags (SSH, SMTP, web, DNS resolver and BitTorrent), `bot` (whose bot it is and whether its operator vouches for the address), `user_agent` (whether a user agent you send is borne out by the address: see below), city-level `location`, the AS's `type`, the `company` and the `abuse` contact, and the provider (its ID and its name), confidence and last-seen detail behind each flag. Its quotas differ only in how many lookups they include, and a free key answers your organization's first lookups each day with every field. A lookup past your allowance raises `quota_exceeded` (see Errors). Create a key in the [console](https://app.vpndetection.io), then pass it in:
 
 ```js
 const client = new VPNDetection({ apiKey: 'your-api-key' });
@@ -119,7 +128,7 @@ for (const [ip, result] of results) {
 }
 ```
 
-Results are keyed by address, in the order you first listed each one, so duplicates in your list collapse into a single entry and one address failing never loses the rest: it carries its error as its value, with the status the API would have given that address on its own.
+Results are keyed by address, in the order you first listed each one, so duplicates in your list collapse into a single entry and one address failing never loses the rest: it carries its error as its value, with the status the API would have given that address on its own. An address answered past your allowance is the same: its value is that entry's `quota_exceeded`, with its answer as `result`.
 
 How many chunks are in flight at once, how many times a failed chunk is retried, and how long each request may take are configurable per call:
 
@@ -148,7 +157,7 @@ const client = new VPNDetection({ cache: { max: 50_000, ttlMs: 6 * 60 * 60 * 100
 const clientNoCache = new VPNDetection({ cache: false });
 ```
 
-An answer with `trialExpired` or `capReached` true is cached for a minute at most, in memory and in a `store`, so the next UTC day's full answers, a changed plan or a lifted cap reach you within a minute.
+An answer with `capReached` true is cached for a minute at most, in memory and in a `store`, so the next UTC day's full answers, a changed plan or a lifted cap reach you within a minute. Each read of it raises `quota_exceeded` again, so a busy address past your allowance costs one request a minute, never one per call.
 
 ### Keeping answers across a reload
 
@@ -232,6 +241,24 @@ try {
 
 Note that `rate_limited` and `quota_exceeded` both arrive as HTTP 429 and are not the same thing. A rate limit is when the API faces extreme traffic bursts and so retrying later works; but a spent quota needs your allowance raised or the window to roll over. The library retries rate limits for you, but not if your quota is exceeded. A lookup with no key past its address's lookups for the day is a spent quota: it is sent once and arrives as `quota_exceeded` with the API's own message, which says where to get a free key.
 
+`quota_exceeded` is also what a lookup raises once your organization's lookups with every field are used up: a free key's for the UTC day, a paid key's quota with overage off, or its overage cap. The API keeps answering such a key with the basics and `cap_reached: true`, and the library raises on that answer rather than let your code run on without the fields it was built on. The error is a `CappedAnswerError`, a `VPNDetectionError` with status 200 and `retryable` false. It is never retried and carries the answer as `result`, a `Result`, so a catch still has the basics:
+
+```js
+import { CappedAnswerError } from 'vpndetection-web';
+
+try {
+    await client.lookup('45.83.91.1');
+} catch (err) {
+    if (err instanceof CappedAnswerError) {
+        console.log(err.message);               // the organization's lookups with every field are used; this answer has the basics
+        console.log(err.result.capReached);     // true
+        console.log(err.result.location?.country);
+    }
+}
+```
+
+`myIp` with a key raises it the same way, and so does each read of a cached answer. In a batch the address's value is the error, and the rest of the batch is answered. No option turns it off, and a private address, answered locally, never raises it.
+
 A request the browser never got an answer to is a retryable `network` error carrying what the browser said: offline, blocked by an extension, or refused by the page's Content-Security-Policy.
 
 ### Timeouts
@@ -270,14 +297,13 @@ The library is ES2022 and needs only what a browser has, `fetch` and, for PKCE, 
 
 ### Absent is not false
 
-The basics, which a lookup without a key and a free key past your organization's full answers for the day both get, leave out `isHosting`, `isCdn`, `isBot`, the four proxy flags, the carrier, satellite and service flags, `bot`, `company` and `abuse`, and of the detail behind each flag they carry only Tor's and relay's; they leave out the AS's `type` too, which `result.asn.type` reads as an empty string while `result.raw.asn` shows it was not served. A free key's basics also leave out `is_vpn`, and carry `trialExpired`: true once your organization's full answers for the UTC day are used up. There `result.isVpn` reads `false`, which means "not in this answer", never "not a VPN", and `result.raw.is_vpn` is absent. A paid key's answer carries `capReached`, true once its organization's overage cap is reached and the answer has the basics and `isVpn`. A field your key does not include is `undefined`, which means "not in your plan" rather than "checked, and no".
+The basics, which a lookup without a key and an answer past your organization's allowance both have, leave out `isHosting`, `isCdn`, `isBot`, the four proxy flags, the carrier, satellite and service flags, `bot`, `company` and `abuse`, and of the detail behind each flag they carry only Tor's and relay's; they leave out the AS's `type` too. An answer past your allowance, which raises `quota_exceeded`, also leaves out `is_vpn` and carries `capReached` true, so in the error's `result` `isVpn` and `asn.type` are `undefined`, never `false` or an empty string: `result.raw` shows they were not served. Every answer to a key carries `capReached`, `false` while the answer has every field. A field your key does not include is `undefined`, which means "not in your plan" rather than "checked, and no".
 
 ```js
 result.isHosting ?? false        // when you only want the flag
 result.isHosting === undefined   // in the basics: not in your plan
-result.trialExpired === true     // a free key past your organization's full answers for the day
-'is_vpn' in result.raw           // false when isVpn was not in the answer, whatever isVpn reads
-result.capReached === true       // a paid key past its overage cap
+result.isVpn === undefined       // only in a capped answer, which raises: read it from err.result
+result.asn?.type === undefined   // the basics leave out the AS's type
 ```
 
 ## Other Libraries
