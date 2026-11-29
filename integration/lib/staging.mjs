@@ -71,7 +71,7 @@ if (READS_NETWORK_MEMBERS) {
 }
 
 // is_bot and bot, read by the client from 1.7.0. A populated bot carries its ten
-// documented keys. Both are a paid plan's: an Unlimited answer may carry is_bot while the API still
+// documented keys. Both are a paid plan's: the basics may carry is_bot while the API still
 // serves it, never bot, so every check here takes either present or absent.
 if (needsVersion('1.7.0', 'is_bot and bot') === false) {
     MEMBERS.bot = {
@@ -83,7 +83,7 @@ if (needsVersion('1.7.0', 'is_bot and bot') === false) {
     };
 }
 
-// The AS's type, a paid plan's member an Unlimited answer may carry or omit while the API still
+// The AS's type, a paid plan's member the basics may carry or omit while the API still
 // serves it. The client reads an answer without it from 1.9.0, and a Result's `asn.type` stays a
 // string whichever it was: empty where the wire left it out.
 export const READS_KEYLESS_ASN = needsVersion('1.9.0', 'an answer without the AS type') === false;
@@ -223,7 +223,8 @@ export function assertServedByTier(fixture) {
 // Holds on every plan: presence is the plan, the value is the answer.
 export function assertShape(r) {
     assert.equal(typeof r.ip, 'string');
-    assert.equal(typeof r.isVpn, 'boolean', 'is_vpn is on every plan');
+    assert.equal(typeof r.isVpn, 'boolean', 'isVpn is a boolean on every answer');
+    assertIsVpn(r);
 
     for (const name of Object.keys(MEMBERS)) {
         const flag = flagProp(name);
@@ -246,6 +247,18 @@ export function assertShape(r) {
         assert.equal(typeof r.asn.type, 'string', 'asn.type must be a string, empty when not served');
         assert.equal(r.asn.type, r.raw.asn.type ?? '', 'asn.type is what was served, or empty');
     }
+}
+
+// Every answer carries is_vpn but a free key's basics, which say so with trial_expired: the
+// client reads that one as false from 1.10.0, and raw shows it was left out.
+function assertIsVpn(r) {
+    if ('is_vpn' in r.raw) {
+        assert.equal(typeof r.raw.is_vpn, 'boolean', 'is_vpn is present, so it must be a real boolean');
+        assert.equal(r.isVpn, r.raw.is_vpn, 'isVpn is what was served');
+        return;
+    }
+    assert.equal(r.raw.trial_expired, true, 'is_vpn is left out of a free key\'s basics alone');
+    assert.equal(r.isVpn, false, 'isVpn reads false where the answer has no is_vpn');
 }
 
 // A row per port that answered, and an empty list when no web server did.

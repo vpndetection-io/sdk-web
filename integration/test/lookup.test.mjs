@@ -3,8 +3,8 @@
 // Nothing here pins a field COUNT. The tiers are asserted as a RELATION -
 // each one serves a superset of the tier below it - so a pricing change stays a
 // pricing change instead of arriving as a red build. What a served answer must
-// satisfy on every tier: `ip` and `is_vpn` always; a present flag is a real
-// boolean; a field a higher tier serves is ABSENT on a lower one rather than
+// satisfy on every tier: `ip` always, and `is_vpn` on every answer but a free
+// key's basics, which `trial_expired` marks; a present flag is a real boolean; a field a higher tier serves is ABSENT on a lower one rather than
 // false; a populated detail object carries its documented keys; an empty one
 // means its flag is false.
 
@@ -58,9 +58,8 @@ for (const rung of RUNGS.filter((r) => r.secret !== null)) {
         const entitlement = await clientFor(rung, (fact) => facts.push(fact)).myEntitlement();
 
         assert.ok(facts.length > 0 && facts.every((fact) => fact.carriedKey), 'the key never reached the wire');
-        if (rung.tier === 'trial') {
-            // The rung's key is on the free plan, Unlimited, whose trial of every field
-            // it is named for: its plan and its field tier are both `free`.
+        if (rung.tier === 'free') {
+            // The rung's key is on the free plan: its plan and its field tier are both `free`.
             assert.equal(entitlement.plan.key, 'free');
             assert.equal(entitlement.plan.tier, 'free');
         } else {
@@ -80,6 +79,11 @@ test('each tier serves a superset of the tier below', { skip: LADDER }, async ()
         console.log(`${rung.tier}: ${fields.size} fields`);
         if (below !== null) {
             for (const field of below.fields) {
+                // A free key's basics, past its organization's full answers for the day, leave out is_vpn.
+                const basics = rung.tier === 'free' && fixture.result.raw.trial_expired === true;
+                if (basics && field === 'is_vpn') {
+                    continue;
+                }
                 assert.ok(fields.has(field), `${rung.tier} drops ${field}, which ${below.tier} serves`);
             }
             // Without this a suite in which every key resolved to the same plan
@@ -91,28 +95,31 @@ test('each tier serves a superset of the tier below', { skip: LADDER }, async ()
                 );
             }
         }
-        if (rung.tier !== 'trial') {
+        if (rung.tier !== 'free') {
             below = { tier: rung.tier, fields: fields };
         }
     }
 });
 
-const TRIAL_RUNG = RUNGS.find((rung) => rung.tier === 'trial');
+const FREE_RUNG = RUNGS.find((rung) => rung.tier === 'free');
 
-test("a free-plan key's answer is a paid one or Unlimited's, and says which", { skip: skipFor(TRIAL_RUNG) }, async () => {
-    const raw = (await answerFor(TRIAL_RUNG)).result.raw;
+test("a free-plan key's answer has every field or the basics, and says which", { skip: skipFor(FREE_RUNG) }, async () => {
+    const { result } = await answerFor(FREE_RUNG);
+    const raw = result.raw;
 
     assert.equal(typeof raw.trial_expired, 'boolean', 'a free-plan key answers trial_expired');
-    // Answered in full while the organization's trial lasts, and as Unlimited's
-    // after: which half a run sees depends on that organization.
-    assert.equal('is_hosting' in raw, !raw.trial_expired, 'is_hosting is served exactly while the trial lasts');
+    // Every field on the organization's first lookups of the UTC day, and the basics
+    // after, without is_vpn: which half a run sees depends on that day's count.
+    assert.equal('is_hosting' in raw, !raw.trial_expired, 'is_hosting is served exactly while the day\'s full answers last');
+    assert.equal('is_vpn' in raw, !raw.trial_expired, 'is_vpn is served exactly while the day\'s full answers last');
+    assert.equal(typeof result.isVpn, 'boolean', 'isVpn stays a boolean, false where the answer has none');
 });
 
-test("a free-plan key's batch of two is refused as a bad request, once", { skip: skipFor(TRIAL_RUNG) }, async () => {
+test("a free-plan key's batch of two is refused as a bad request, once", { skip: skipFor(FREE_RUNG) }, async () => {
     const sent = [];
-    const trial = clientFor(TRIAL_RUNG, (fact) => sent.push(fact));
+    const free = clientFor(FREE_RUNG, (fact) => sent.push(fact));
 
-    const got = await trial.lookupBatch([PROBE, '8.8.8.8']);
+    const got = await free.lookupBatch([PROBE, '8.8.8.8']);
 
     for (const ip of [PROBE, '8.8.8.8']) {
         const refused = got.get(ip);
@@ -124,8 +131,8 @@ test("a free-plan key's batch of two is refused as a bad request, once", { skip:
     assert.deepEqual(sent.map((fact) => fact.path), ['/batch'], 'one request, never retried');
 });
 
-test("a free-plan key's batch of one is answered", { skip: skipFor(TRIAL_RUNG) }, async () => {
-    const got = await clientFor(TRIAL_RUNG).lookupBatch([PROBE]);
+test("a free-plan key's batch of one is answered", { skip: skipFor(FREE_RUNG) }, async () => {
+    const got = await clientFor(FREE_RUNG).lookupBatch([PROBE]);
 
     const answer = got.get(PROBE);
     assert.ok(!(answer instanceof Error), `${PROBE} failed: ${answer?.message}`);
@@ -155,6 +162,13 @@ test('a field a higher tier serves is absent on a lower one, never false', { ski
         for (const field of higher) {
             const prop = RESULT_PROP[field];
             if (field in lower.result.raw || prop === undefined) {
+                continue;
+            }
+            if (field === 'is_vpn') {
+                // Typed boolean, so the answer that leaves it out, a free key's basics alone, reads it
+                // false while raw shows it was not served.
+                assert.equal(lower.result.raw.trial_expired, true, `${lower.rung.tier} serves no is_vpn and is not the basics`);
+                assert.equal(lower.result.isVpn, false, `${lower.rung.tier} has no is_vpn, so isVpn reads false`);
                 continue;
             }
             assert.ok(
