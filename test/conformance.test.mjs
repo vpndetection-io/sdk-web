@@ -138,6 +138,8 @@ const DETAIL_KEYS = [
     'bittorrent', 'bot', 'location', 'asn', 'company', 'abuse', 'hostname',
 ];
 const EXPECT_KEYS = ['ip', 'isBogon', 'present', 'absent', 'emptyPresent', ...DETAIL_KEYS];
+// A member whose public type is a plain boolean: an answer without it reads false.
+const HELD = ['is_vpn'];
 
 test('lookup preserves absent-versus-false across every plan shape', async () => {
     for (const c of data.lookup) {
@@ -153,7 +155,13 @@ test('lookup preserves absent-versus-false across every plan shape', async () =>
             assert.equal(r[camel(k)], v, `${c.name}: ${k} should be ${v}`);
         }
         for (const k of c.expect.absent ?? []) {
-            assert.equal(r[camel(k)], undefined, `${c.name}: ${k} must be ABSENT, not false`);
+            if (HELD.includes(k)) {
+                // `isVpn` is typed boolean, so an answer without it reads false; raw, as served, shows it was left out.
+                assert.equal(r[camel(k)], false, `${c.name}: ${k} is a held member, read as false`);
+                assert.ok(!(k in r.raw), `${c.name}: ${k} is among the members the wire left out`);
+            } else {
+                assert.equal(r[camel(k)], undefined, `${c.name}: ${k} must be ABSENT, not false`);
+            }
         }
         for (const k of c.expect.emptyPresent ?? []) {
             assert.deepEqual(r[camel(k)], {}, `${c.name}: ${k} must be present and empty`);

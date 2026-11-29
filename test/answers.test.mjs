@@ -42,7 +42,7 @@ function cutOff() {
 
 // Each call, a body with its member of the wrong type, and one missing a member it needs.
 const CALLS = {
-    lookup: [(c) => c.lookup(IP), `{"ip":"${IP}","is_vpn":"no"}`, `{"ip":"${IP}"}`],
+    lookup: [(c) => c.lookup(IP), `{"ip":"${IP}","is_vpn":"no"}`, '{"is_vpn":false}'],
     myIp: [(c) => c.myIp(), '{"ip":1,"is_vpn":false}', '{"is_vpn":false}'],
     myEntitlement: [
         (c) => c.myEntitlement(), '{"org_id":"o","apikey":"x","plan":{},"usage":{}}', '{"org_id":"o"}',
@@ -97,7 +97,7 @@ test('a batch chunk it cannot read is retried, and fails every address with the 
 });
 
 test('one batch entry it cannot read is that address error alone', async () => {
-    for (const entry of [{}, [], 'x', { ip: OTHER }]) {
+    for (const entry of [{}, [], 'x', { is_vpn: true }]) {
         for (const map of ['results', 'errors']) {
             const answer = { results: { [IP]: { ip: IP, is_vpn: true } }, errors: {} };
             answer[map][OTHER] = entry;

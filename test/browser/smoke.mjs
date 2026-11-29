@@ -167,6 +167,36 @@ test('a 429 reads its exposed Retry-After as a throttle', async () => {
     assert.deepEqual(got, { kind: 'rate_limited', retryAfterSeconds: 7, status: 429 });
 });
 
+// A free key past its organization's full answers for the day gets the basics, without is_vpn: it
+// reads false in a page too, while raw shows the answer left it out.
+test('an answer without is_vpn reads false, and raw shows it was left out', async () => {
+    const got = await page.evaluate(async (api) => {
+        const { VPNDetection } = await import('/dist/index.js');
+        const result = await new VPNDetection({ baseUrl: api, apiKey: 'pk_smoke', cache: false }).lookup('146.70.116.130');
+        return { isVpn: result.isVpn, served: 'is_vpn' in result.raw, trialExpired: result.trialExpired };
+    }, API);
+    assert.deepEqual(got, { isVpn: false, served: false, trialExpired: true });
+});
+
+// No Retry-After is a keyless lookup past its address's allowance for the day: sent once, whatever
+// the retries, and the API's message reaches the page.
+test('a 429 without Retry-After is quota_exceeded, sent once, with the API\'s message', async () => {
+    const asked = requests.length;
+    const got = await page.evaluate(async (api) => {
+        const { VPNDetection } = await import('/dist/index.js');
+        try {
+            await new VPNDetection({ baseUrl: api, retries: 2, cache: false }).lookup('9.9.9.8');
+            return 'answered';
+        } catch (err) {
+            return { kind: err.kind, message: err.message, status: err.status, retryable: err.retryable };
+        }
+    }, API);
+    assert.deepEqual(got, {
+        kind: 'quota_exceeded', message: 'lookups without an API key are used up for today', status: 429, retryable: false,
+    });
+    assert.equal(requests.length - asked, 1, 'a spent allowance was retried');
+});
+
 test('createPkce and pkceChallenge run on Web Crypto', async () => {
     const corpus = JSON.parse(readFileSync(join(ROOT, 'testdata/testdata.json'), 'utf8')).oauth.deferred.pkce;
     const got = await page.evaluate(async ({ api, verifier }) => {
@@ -248,8 +278,8 @@ test('PKCE in a page served over plain http is refused as bad_request', async ()
 });
 
 test('every request the client made stayed inside the CORS policy, and nothing else left', () => {
-    // The seven the tests above make, each once: nothing retried or sent twice.
-    assert.equal(requests.length, 7, requests.map((r) => `${r.method} ${r.path}`).join(', '));
+    // The nine the tests above make, each once: nothing retried or sent twice.
+    assert.equal(requests.length, 9, requests.map((r) => `${r.method} ${r.path}`).join(', '));
     for (const r of requests) {
         const extra = Object.keys(r.headers)
             .filter((name) => !ADMITTED.has(name) && !name.startsWith('sec-') && !name.startsWith('proxy-'));
@@ -288,6 +318,12 @@ async function answer(route) {
     }
     if (url.pathname === '/9.9.9.9') {
         return json(429, { error: 'rate limit exceeded' }, { 'retry-after': '7' });
+    }
+    if (url.pathname === '/9.9.9.8') {
+        return json(429, { error: 'lookups without an API key are used up for today' });
+    }
+    if (url.pathname === '/146.70.116.130') {
+        return json(200, { ip: '146.70.116.130', is_relay: false, is_tor: false, trial_expired: true });
     }
     if (/^\/45\.83\.91\.\d+$/.test(url.pathname)) {
         return json(200, { ip: url.pathname.slice(1), is_vpn: true });

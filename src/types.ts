@@ -14,18 +14,23 @@ export type {
 // client still refuses an answer without them. `Pick` fails to compile once the
 // spec drops either member, and the suite fails once it stops requiring them.
 // `type` went the other way in spec 2026.11.26: the wire may omit it, and it keeps
-// the `string` it had, which `toResult` reads an absent one as empty for.
+// the `string` it had, which `toResult` reads an absent one as empty for. `is_vpn` did in
+// 2026.11.28, and keeps its `boolean` the same way: an absent one reads `false`.
 
 /**
  * The AS announcing an address. Every answer carries `country` and `rpki_status`. `type` is a
- * paid plan's: an Unlimited answer omits it, so it is an empty string in a `Result`'s `asn` and
- * absent from `raw.asn`, which holds what was served.
+ * paid plan's, and a free key's full answers': the basics omit it, so it is an empty string in a
+ * `Result`'s `asn` and absent from `raw.asn`, which holds what was served.
  */
 export type Asn = Omit<WireAsn, 'country' | 'rpki_status' | 'type'>
     & Partial<Pick<WireAsn, 'country' | 'rpki_status'>> & Required<Pick<WireAsn, 'type'>>;
 
-/** A lookup's answer as it came off the wire. */
-export type LookupResponse = Omit<WireLookupResponse, 'asn'> & { asn?: Asn };
+/**
+ * A lookup's answer as it came off the wire. `is_vpn` is absent from a free key's answer past its
+ * organization's full answers for the day, when `trial_expired` is true, though it is typed `boolean`
+ * as it was: `Result.isVpn` reads `false` then, and `raw` shows it was not served.
+ */
+export type LookupResponse = Omit<WireLookupResponse, 'asn' | 'is_vpn'> & { asn?: Asn, is_vpn: boolean };
 
 /**
  * What a lookup answers.
@@ -34,8 +39,9 @@ export type LookupResponse = Omit<WireLookupResponse, 'asn'> & { asn?: Asn };
  * could not check", so `undefined` and `false` are genuinely different answers:
  * `undefined` is "not in your plan", `false` is "checked, and no". Use
  * `?? false` when you only care whether the address is flagged. The same holds
- * inside `location` and `asn`, whose paid members are absent on Unlimited, bar `asn.type`: its
- * type is `string`, so it reads as an empty string there.
+ * inside `location` and `asn`, whose paid members are absent from the basics, bar `asn.type`: its
+ * type is `string`, so it reads as an empty string there. `isVpn` is typed the same way, and reads
+ * `false` where the answer has no `is_vpn`.
  *
  * A detail object that is present but empty (`{}`, and `web`'s `[]`) means the
  * flag above it is false. A populated one always carries every one of its keys.
@@ -43,7 +49,12 @@ export type LookupResponse = Omit<WireLookupResponse, 'asn'> & { asn?: Asn };
 export interface Result {
     /** The address that was looked up, normalized. */
     ip: string;
-    /** Whether the address is VPN infrastructure. Every plan includes this. */
+    /**
+     * Whether the address is VPN infrastructure. Every answer carries this but one: a free key's
+     * answer past its organization's full answers for the day, when `trialExpired` is true, leaves
+     * it out. It reads `false` there, which means "not in this answer", never "not a VPN", and
+     * `raw.is_vpn` is absent.
+     */
     isVpn: boolean;
     /**
      * Whether the address is reserved space (private, loopback, documentation and the like), which
@@ -70,19 +81,20 @@ export interface Result {
     isBittorrent?: boolean;
     /**
      * Whether an automated client uses the address, such as a search engine's or an AI company's
-     * crawler, an uptime monitor or a webhook sender. On a paid plan or the trial: absent on
-     * Unlimited. `bot` says whose.
+     * crawler, an uptime monitor or a webhook sender. On a paid plan or a free key's full answers:
+     * absent from the basics. `bot` says whose.
      */
     isBot?: boolean;
     /**
-     * On answers to a key on the free plan only: `false` while its organization's trial of every
-     * field lasts, `true` once the answer has Unlimited's.
+     * On answers to a key on the free plan only: `false` while its organization's lookups of the
+     * UTC day answer every field, `true` once those are used up and the answer has the basics,
+     * without `isVpn`.
      */
     trialExpired?: boolean;
     /**
      * On answers to a key on a paid plan only: `false` while the answer has every field, `true`
-     * once its organization's overage cap is reached and the answer has Unlimited's. Lookups
-     * answered past the cap are not billed.
+     * once its organization's overage cap is reached and the answer has the basics and `isVpn`.
+     * Lookups answered past the cap are not billed.
      */
     capReached?: boolean;
 
@@ -124,7 +136,7 @@ export interface Result {
     /**
      * The AS announcing the address, on every answer, with or without a key: `asn` is 0 where none
      * does. `country` and `rpki_status` are on every plan too; `type` is a paid plan's, an empty
-     * string on Unlimited.
+     * string in the basics.
      */
     asn?: Asn;
     /** The organization the address is assigned to. */
@@ -164,10 +176,15 @@ export function toResult(body: WireLookupResponse): Result {
             out[to] = body[from as keyof LookupResponse];
         }
     }
-    // `Asn.type` keeps its `string`: the spec stopped requiring it and Unlimited's answer omits it, so
+    // `Asn.type` keeps its `string`: the spec stopped requiring it and the basics omit it, so
     // an absent one reads as empty here, in a copy that leaves `raw.asn` as served.
     if (body.asn !== undefined && body.asn.type === undefined) {
         out['asn'] = { ...body.asn, type: '' };
+    }
+    // `isVpn` keeps its `boolean` the same way: a free key past its day's full answers gets no `is_vpn`,
+    // which reads `false` here while `raw` shows it was not served.
+    if (body.is_vpn === undefined) {
+        out['isVpn'] = false;
     }
     out['isBogon'] = body.is_bogon === true;
     out['raw'] = body;

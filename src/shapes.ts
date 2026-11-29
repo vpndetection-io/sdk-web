@@ -4,7 +4,10 @@
 
 import { hasMembers } from './transport.js';
 
-export const LOOKUP_MEMBERS = ['ip', 'is_vpn'] as const;
+export const LOOKUP_MEMBERS = ['ip'] as const;
+// A member an answer may omit and may never send as null: the spec required `is_vpn` until 2026.11.28,
+// and a free key past its organization's full answers for the day gets the basics without it.
+export const LOOKUP_NOT_NULL = ['is_vpn'] as const;
 export const LOCATION_MEMBERS = [
     'continent', 'continent_name', 'country', 'country_name', 'timezone', 'currency_code', 'currency_name',
     'currency_symbol', 'flag_emoji', 'flag_unicode',
@@ -218,7 +221,7 @@ const SHARED: [string, readonly string[], Record<string, Kind>, readonly string[
 ];
 
 export function isLookup(data: unknown): boolean {
-    return typed(data, LOOKUP_MEMBERS, LOOKUP_TYPES)
+    return typed(data, LOOKUP_MEMBERS, LOOKUP_TYPES, LOOKUP_NOT_NULL)
         && DETAILS.every(([member, types]) => optional(data[member], (detail) => typed(detail, [], types)))
         && optional(data['pubproxy'], (pubproxy) => lists(pubproxy, 'protocols', isString))
         && optional(data['bittorrent'], (bittorrent) => lists(bittorrent, 'clients', isString))
