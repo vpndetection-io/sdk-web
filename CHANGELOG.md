@@ -2,6 +2,16 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 1.10.0 - 2026-11-29
+
+### Features
+
+- Read an answer without is_vpn: a free key's basics past its day's full answers ([`4376c43`](https://github.com/vpndetection-io/sdk-web/commit/4376c43e640440651f6aaaa980c7b29b463a9330))
+
+### Fixes
+
+- README and doc comments: the free plan, its full answers each day and its basics ([`3065a82`](https://github.com/vpndetection-io/sdk-web/commit/3065a82a93de1c82e17d1506a1898fcdea537fbd))
+
 ## 1.9.0 - 2026-11-27
 
 ### Features
