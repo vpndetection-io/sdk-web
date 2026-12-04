@@ -22,15 +22,15 @@ export type VpnDetail = Omit<WireVpnDetail, 'method'>;
 
 /**
  * The AS announcing an address. Every answer carries `country` and `rpki_status`. `type` is a
- * paid plan's, and a free key's full answers': the basics omit it, so it is absent from a
- * `Result`'s `asn` then, and from `raw.asn`.
+ * paid plan's: a free key's answers omit it, so it is absent from a `Result`'s `asn` then,
+ * and from `raw.asn`.
  */
 export type Asn = Omit<WireAsn, 'country' | 'rpki_status'> & Partial<Pick<WireAsn, 'country' | 'rpki_status'>>;
 
 /**
- * A lookup's answer as it came off the wire. `is_vpn` is absent from an answer past its
- * organization's allowance, when `cap_reached` is true, and such an answer raises
- * `quota_exceeded` with this as the error's `result.raw`.
+ * A lookup's answer as it came off the wire. `is_vpn` is absent from an answer whose
+ * `cap_reached` is true (none is today), and such an answer raises `quota_exceeded` with this
+ * as the error's `result.raw`.
  */
 export type LookupResponse = Omit<WireLookupResponse, 'asn'> & { asn?: Asn };
 
@@ -41,10 +41,10 @@ export type LookupResponse = Omit<WireLookupResponse, 'asn'> & { asn?: Asn };
  * could not check", so `undefined` and `false` are genuinely different answers:
  * `undefined` is "not in your plan", `false` is "checked, and no". Use
  * `?? false` when you only care whether the address is flagged. The same holds
- * inside `location` and `asn`, whose paid members are absent from the basics, `asn.type`
- * among them, and `isVpn`, which the basics leave out too.
+ * inside `location` and `asn`, whose paid members are absent on a free key, `asn.type`
+ * among them.
  *
- * An answer with `capReached` true, which has the basics, is never returned: the call raises
+ * An answer with `capReached` true (none is today) is never returned: the call raises
  * `quota_exceeded`, and that error's `result` is the answer.
  *
  * A detail object that is present but empty (`{}`, and `web`'s `[]`) means the
@@ -54,9 +54,9 @@ export interface Result {
     /** The address that was looked up, normalized. */
     ip: string;
     /**
-     * Whether the address is VPN infrastructure. Every answer carries this but one past its
-     * organization's allowance, when `capReached` is true, which leaves it out: `undefined`
-     * there means "not in this answer", never "not a VPN", and `raw.is_vpn` is absent.
+     * Whether the address is VPN infrastructure. Every answer carries this but one whose
+     * `capReached` is true (none is today), which leaves it out: `undefined` there means "not
+     * in this answer", never "not a VPN", and `raw.is_vpn` is absent.
      */
     isVpn?: boolean;
     /**
@@ -84,16 +84,15 @@ export interface Result {
     isBittorrent?: boolean;
     /**
      * Whether an automated client uses the address, such as a search engine's or an AI company's
-     * crawler, an uptime monitor or a webhook sender. On a paid plan or a free key's full answers:
-     * absent from the basics. `bot` says whose.
+     * crawler, an uptime monitor or a webhook sender. On a paid plan: absent on a free key.
+     * `bot` says whose.
      */
     isBot?: boolean;
     /**
-     * On every answer to a key: `false` while the answer has every field, `true` once its
-     * organization's allowance is used up and the answer has the basics, without `isVpn` and
-     * `asn.type`: a free key's full answers for the UTC day, a paid key's quota with overage off
-     * or its overage cap. Such an answer raises `quota_exceeded`, so a `true` is read from the
-     * error's `result`. Lookups answered past the allowance are not billed.
+     * On every answer, `false`: a key past its organization's quota, or a paid key's overage cap,
+     * is refused with a 429 rather than answered, and the member stays for the clients that read
+     * it. A `true` answer would leave out `isVpn` and `asn.type` and raise `quota_exceeded`, so a
+     * `true` is read from the error's `result`.
      */
     capReached?: boolean;
 
@@ -127,15 +126,14 @@ export interface Result {
     userAgent?: UserAgentVerdict;
 
     /**
-     * Where the address is, on every answer, with or without a key: every key present, empty
-     * strings where it is not known. The region, city, postal code, coordinates and the rest
+     * Where the address is, on every answer: every key present, empty strings where it is not
+     * known. The region, city, postal code, coordinates and the rest
      * after `flag_unicode` come with a paid plan.
      */
     location?: Location;
     /**
-     * The AS announcing the address, on every answer, with or without a key: `asn` is 0 where none
-     * does. `country` and `rpki_status` are on every plan too; `type` is a paid plan's, an empty
-     * string in the basics.
+     * The AS announcing the address, on every answer: `asn` is 0 where none does. `country` and
+     * `rpki_status` are on every plan too; `type` is a paid plan's, absent on a free key.
      */
     asn?: Asn;
     /** The organization the address is assigned to. */

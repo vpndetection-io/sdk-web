@@ -6,7 +6,7 @@ import { hasMembers } from './transport.js';
 
 export const LOOKUP_MEMBERS = ['ip'] as const;
 // A member an answer may omit and may never send as null: the spec required `is_vpn` until 2026.11.28,
-// and an answer past its organization's allowance (`cap_reached` true) has the basics without it.
+// and an answer with `cap_reached` true has none.
 export const LOOKUP_NOT_NULL = ['is_vpn'] as const;
 export const LOCATION_MEMBERS = [
     'continent', 'continent_name', 'country', 'country_name', 'timezone', 'currency_code', 'currency_name',

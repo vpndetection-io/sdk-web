@@ -250,12 +250,15 @@ test('a code exchange posts its form with no key, and decodes the tokens', async
 });
 
 // The README's sessionStorage store, run as the README prints it: a reload is a
-// new client, and it answers from the store with no request.
+// new client, and it answers from the store with no request. The build's environment the
+// README reads the key from stands in as a literal, since `import.meta` exists only in a module.
 test("the README's sessionStorage store keeps an answer across a page reload", async () => {
     const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
-    const block = [...readme.matchAll(/```js\n([\s\S]*?)```/g)].map((m) => m[1])
+    const printed = [...readme.matchAll(/```js\n([\s\S]*?)```/g)].map((m) => m[1])
         .find((code) => code.includes('sessionStorage.getItem'));
-    assert.ok(block !== undefined, 'the README has no sessionStorage store');
+    assert.ok(printed !== undefined, 'the README has no sessionStorage store');
+    assert.ok(printed.includes('import.meta.env.VPNDETECTION_API_KEY'), 'the README builds its client with a key');
+    const block = printed.replaceAll('import.meta.env.VPNDETECTION_API_KEY', "'pk_smoke'");
     const lookUp = () => page.evaluate(async (code) => {
         const { VPNDetection } = await import('/dist/index.js');
         const client = new Function('VPNDetection', `${code}\nreturn client;`)(VPNDetection);

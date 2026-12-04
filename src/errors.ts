@@ -6,11 +6,11 @@ import type { Result } from './types.js';
  * `rate_limited` and `quota_exceeded` both arrive as HTTP 429 and are NOT the
  * same thing. A rate limit is the API protecting itself and carries
  * `Retry-After`; retrying works. A spent quota carries no such header and
- * retrying will not help until the window rolls over or the limit is raised.
- * The header is the only thing that distinguishes them.
+ * retrying will not help until the quota resets (or, for a paid key's overage
+ * cap, until it is raised). The header is the only thing that distinguishes them.
  *
- * `quota_exceeded` is also what an answer with `cap_reached` true raises, with
- * status 200 and the answer as the error's `result`.
+ * `quota_exceeded` is also what an answer with `cap_reached` true (none is
+ * today) raises, with status 200 and the answer as the error's `result`.
  */
 export type ErrorKind =
     | 'bad_request'
@@ -26,9 +26,9 @@ export class VPNDetectionError extends Error {
     readonly status?: number;
     readonly retryAfterSeconds?: number;
     /**
-     * The answer behind a `quota_exceeded` that carries one: a lookup whose key's organization has used
-     * its lookups with every field, so the answer has the basics and `capReached` true. Absent from every
-     * other error. A {@link CappedAnswerError} has it typed as always present.
+     * The answer behind a `quota_exceeded` that carries one: an answer whose `capReached` is true (none
+     * is today). Absent from every other error. A {@link CappedAnswerError} has it typed as always
+     * present.
      */
     declare readonly result?: Result;
 
@@ -50,9 +50,9 @@ export class VPNDetectionError extends Error {
 }
 
 /**
- * A lookup answered with `cap_reached` true: the key's organization has used its lookups with every
- * field, and the answer has the basics only. `kind` is `quota_exceeded`, status 200, never retryable
- * and never retried; `result` is the answer, so a catch still has the basics. A batch entry's value is
+ * An answer whose `capReached` is true (none is today), as the error it raises, so an integration never
+ * runs on without the fields it was built on. `kind` is `quota_exceeded`, status 200, never retryable
+ * and never retried; `result` is the answer, so a catch still has it. A batch entry's value is
  * this error as a failing address's is. No client option turns it off: catching it is the one way to
  * carry on.
  */
@@ -138,7 +138,7 @@ export function errorFromResponse(
     const retryAfter = parseRetryAfter(headers.get('retry-after'));
 
     if (status === 429) {
-        // Present means transient, absent means an allowance is spent. Nothing
+        // Present means transient, absent means a quota is spent. Nothing
         // else in the response separates the two.
         return retryAfter === undefined
             ? new VPNDetectionError('quota_exceeded', message, status)
@@ -165,7 +165,7 @@ export function errorFromResponse(
 /**
  * A per-entry failure inside a successful batch: the status the single lookup
  * would have answered, and its message, with no headers at all - so a 429 here
- * is a spent allowance, which is the only kind the API puts in an entry.
+ * is a spent quota, which is the only kind the API puts in an entry.
  */
 export function errorFromEntry(entry: { status: number, error: string }): VPNDetectionError {
     return errorFromResponse(entry.status, NO_HEADERS, { error: entry.error });

@@ -46,14 +46,13 @@ export interface CacheOptions {
 
 export interface Options {
     /**
-     * Your API key. Lookups need no key to try: the free plan answers each address's first
-     * lookups of the day without one, with `ip`, `is_vpn`, the Tor and relay members,
-     * `is_anycast`, `hostname`, `location` and `asn`. A free key answers your organization's first
-     * lookups each day with every field, then the basics without `is_vpn`; a paid plan answers every
-     * field on every lookup until its quota or overage cap is reached, then the basics. An answer
-     * with the basics and `cap_reached` true raises `quota_exceeded`, carrying it as `result`.
-     * A batch needs a key on a paid plan. A key in a web page is readable by anyone who opens
-     * the page.
+     * Your API key, made in the console at https://app.vpndetection.io. A free key answers the
+     * core answer on your organization's quota: `ip`, `is_vpn`, the Tor and relay members,
+     * `is_anycast`, `hostname`, `location` to the country and `asn` without its `type`. Past the
+     * quota each lookup raises `quota_exceeded` until the quota resets. The Data plan answers
+     * every field. An answer with `cap_reached` true (none is today) raises `quota_exceeded`,
+     * carrying it as `result`. A batch needs a paid plan, and `myEntitlement` a key. A key in a
+     * web page is readable by anyone who opens the page.
      */
     apiKey?: string;
     baseUrl?: string;
@@ -85,7 +84,7 @@ export interface CallOptions {
 export interface LookupOptions extends CallOptions {
     /**
      * The `User-Agent` of the client that came from this address. With every field, on a paid
-     * plan or a free key's full answers, the answer's `userAgent` then names the agent it claims
+     * plan, the answer's `userAgent` then names the agent it claims
      * to be and whether this address bears that out. The empty string sends none, and a longer
      * one than the API's 1024 characters is sent whole for the API to cut.
      */
@@ -125,7 +124,7 @@ export class VPNDetection {
 
     /**
      * Sign a person in through their browser with the OAuth authorization code
-     * flow and PKCE. Needs no API key.
+     * flow and PKCE. Its requests never carry the client's API key.
      */
     readonly oauth: OauthApi;
 
@@ -199,9 +198,9 @@ export class VPNDetection {
      * that agent together: apart from the address's plain answer and from another
      * agent's. A bogon's answer carries no `userAgent`.
      *
-     * An answer with `cap_reached` true, the basics your organization's allowance for every
-     * field leaves, raises `quota_exceeded`, never retried, with the answer as the error's
-     * `result`. It is cached a minute at most and raises on each read of it.
+     * An answer with `cap_reached` true (none is today) raises `quota_exceeded`, never
+     * retried, with the answer as the error's `result`. It is cached a minute at most and
+     * raises on each read of it.
      */
     async lookup(ip: string, options: LookupOptions = {}): Promise<Result> {
         // First, or a bogon and a cached address would answer any value.
@@ -248,7 +247,7 @@ export class VPNDetection {
      * own.
      *
      * The same answer `lookup` would give for that address, at the same cost
-     * against your allowance. The address is the one our edge observed, so a
+     * against your organization's quota. The address is the one our edge observed, so a
      * call made through a proxy or a VPN reports the exit it left through -
      * usually the point of asking.
      *
@@ -276,15 +275,12 @@ export class VPNDetection {
      * `myIp` and means something quite different: one is which address you are
      * calling FROM, the other is what the key you are calling WITH may spend.
      *
-     * Unlike a lookup there is no useful unauthenticated answer, so a client
-     * built without a key gets an unauthorized error rather than a partial one.
+     * It answers for the key the client holds, so it needs one.
      *
-     * Usage counts against the ALLOWANCE WINDOW - on a paid plan the
-     * anniversary of the subscription, not the calendar month and not the
-     * billing period, and on the free plan the UTC day's lookups answered
-     * with every field - and it is the same number a lookup is gated on. It
-     * can lag by a few seconds, because requests are counted in memory and
-     * flushed in aggregate.
+     * Usage counts against your organization's quota, from `window_start` to
+     * `window_end`, and it is the same number a lookup is gated on. It can lag
+     * by a few seconds, because requests are counted in memory and flushed in
+     * aggregate.
      *
      * Deliberately NOT cached: the whole point is what has been spent, and a
      * cached answer is a wrong one within seconds of the next request.
@@ -313,15 +309,13 @@ export class VPNDetection {
      * so one bad entry cannot lose the rest of the answers: the API reports a
      * per-entry failure with the status the single lookup would have answered,
      * and a chunk that fails as a whole marks every address in it. An entry
-     * answered with `cap_reached` true is that entry's `quota_exceeded`, with its
-     * answer as the error's `result`, fresh or cached. A per-call
+     * answered with `cap_reached` true (none is today) is that entry's `quota_exceeded`,
+     * with its answer as the error's `result`, fresh or cached. A per-call
      * `concurrency` below 1 is refused as `bad_request` before anything is sent.
      * An IPv4-mapped address is looked up as the IPv4 address it carries, and its
-     * answer keyed as you passed it. The batch endpoint needs a paid plan:
-     * without a key every address in a request of two or more carries an
-     * `unauthorized` error, and a free-plan key's request of two or more a
-     * `bad_request` (HTTP 402). A request of one address is answered as its
-     * lookup would be.
+     * answer keyed as you passed it. The batch endpoint needs a paid plan: a
+     * free-plan key's request of two or more addresses is a `bad_request`
+     * (HTTP 402). A request of one address is answered as its lookup would be.
      *
      * `userAgents` sends each address's agent, as `user_agents` keyed by the address
      * as the request sends it (an IPv4-mapped one as the IPv4 address it carries),
@@ -529,9 +523,8 @@ function checkApiKey(apiKey: unknown): string | undefined {
 
 /**
  * A cache size or TTL refused where it is set, `null` reading as unset. lru-cache
- * reads a zero or NaN TTL as none, which would keep every answer for good, a free
- * key's basics included, and a zero size as no bound; anything else not whole it throws
- * a bare TypeError for.
+ * reads a zero or NaN TTL as none, which would keep every answer for good, and a
+ * zero size as no bound; anything else not whole it throws a bare TypeError for.
  */
 function checkCacheOption(name: 'max' | 'ttlMs', value: number | null | undefined): number | undefined {
     if (value === undefined || value === null) {
