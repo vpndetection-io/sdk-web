@@ -14,9 +14,8 @@
 // whichever observable rung sits below it: the first paid tier serves strictly
 // more than no key; every paid plan answers the same fields, so a higher paid
 // tier only keeps what the one under it serves. The free rung's key is on the
-// free plan: its answer has every field on its organization's first lookups of
-// each UTC day and the basics after, without `is_vpn`, so it promises nothing
-// and is never the rung a later one is compared against.
+// free plan: its answer is the core answer, `is_vpn` included and no paid field,
+// so it promises nothing and is never the rung a later one is compared against.
 //
 // Field COUNTS are deliberately absent. Pinning "starter answers seven fields"
 // turns a pricing change into a red SDK build; the relation between the tiers is

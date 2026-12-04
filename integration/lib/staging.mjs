@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
-import { VPNDetection, VPNDetectionError } from 'vpndetection-web';
+import { VPNDetection } from 'vpndetection-web';
 
 import { keyFor } from './tiers.mjs';
 
@@ -71,8 +71,7 @@ if (READS_NETWORK_MEMBERS) {
 }
 
 // is_bot and bot, read by the client from 1.7.0. A populated bot carries its ten
-// documented keys. Both are a paid plan's: the basics may carry is_bot while the API still
-// serves it, never bot, so every check here takes either present or absent.
+// documented keys. Both are a paid plan's, so every check here takes either present or absent.
 if (needsVersion('1.7.0', 'is_bot and bot') === false) {
     MEMBERS.bot = {
         required: [
@@ -83,9 +82,9 @@ if (needsVersion('1.7.0', 'is_bot and bot') === false) {
     };
 }
 
-// The AS's type, a paid plan's member the basics may carry or omit while the API still
-// serves it. The client reads an answer without it from 1.9.0, and from 2.0.0 a Result's `asn.type`
-// is absent where the wire left it out, never an empty string.
+// The AS's type, a paid plan's member that a free key's answer leaves out. The client reads an
+// answer without it from 1.9.0, and from 2.0.0 a Result's `asn.type` is absent where the wire left
+// it out, never an empty string.
 export const READS_KEYLESS_ASN = needsVersion('1.9.0', 'an answer without the AS type') === false;
 
 // user_agent, sent and read by the client from 1.8.0: present only when a lookup
@@ -201,35 +200,13 @@ export function answerFor(rung) {
 async function lookupOnce(rung) {
     const facts = [];
     const client = clientFor(rung, (fact) => facts.push(fact));
-    const { result, capped } = await readLookup(rung, () => client.lookup(PROBE));
     return {
         rung: rung,
-        result: result,
-        capped: capped,
+        // A key whose quota is spent raises quota_exceeded here, which fails the run on purpose:
+        // a spent staging quota needs a person, and nothing below can read an answer without it.
+        result: await client.lookup(PROBE),
         carriedKey: facts.some((fact) => fact.carriedKey),
     };
-}
-
-/**
- * A lookup's answer, or, past the organization's allowance, the answer inside the
- * `quota_exceeded` it raises. Staging's free key may be past its day's full answers, and which
- * half a run sees depends on that day's count, so the free rung takes either: a full answer with
- * `cap_reached` false, or the raised error whose `result` has it true. No other rung's key is
- * ever capped, and an error there fails the run.
- */
-export async function readLookup(rung, call) {
-    try {
-        return { result: await call(), capped: false };
-    } catch (err) {
-        if (rung.tier === 'free' && err instanceof VPNDetectionError && err.kind === 'quota_exceeded'
-            && err.result !== undefined) {
-            assert.equal(err.status, 200, 'a capped answer raises with the status it was served with');
-            assert.equal(err.retryable, false, 'a capped answer is never retried');
-            assert.equal(err.result.capReached, true, 'the error carries the capped answer');
-            return { result: err.result, capped: true };
-        }
-        throw err;
-    }
 }
 
 export function assertServedByTier(fixture) {
@@ -271,16 +248,9 @@ export function assertShape(r) {
     }
 }
 
-// Every answer carries is_vpn but a capped one, the basics a key past its organization's allowance
-// gets, which `cap_reached` marks and the client raises as `quota_exceeded`: its `result` reads
-// `isVpn` absent from 2.0.0, and raw shows it was left out.
+// Every answer carries is_vpn, the one flag the core answer adds to the common members.
 function assertIsVpn(r) {
-    if (r.raw.cap_reached === true) {
-        assert.ok(!('is_vpn' in r.raw), 'a capped answer has no is_vpn');
-        assert.equal(r.isVpn, undefined, 'isVpn is absent where the answer has no is_vpn');
-        return;
-    }
-    assert.equal(typeof r.raw.is_vpn, 'boolean', 'is_vpn is on every answer that is not capped, a real boolean');
+    assert.equal(typeof r.raw.is_vpn, 'boolean', 'is_vpn is on every answer, a real boolean');
     assert.equal(r.isVpn, r.raw.is_vpn, 'isVpn is what was served');
 }
 
