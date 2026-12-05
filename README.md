@@ -60,7 +60,7 @@ try {
 
 ### On the Data plan
 
-Where the key stays private (see above), the Data plan answers every field: `is_hosting`, `is_cdn`, `is_bot` and the four proxy flags as well, the carrier and satellite flags, the five service flags (SSH, SMTP, web, DNS resolver and BitTorrent), `bot` (whose bot it is and whether its operator vouches for the address), `user_agent` (whether a user agent you send is borne out by the address: see below), city-level `location`, the AS's `type`, the `company` and the `abuse` contact, and the provider (its ID and its name), confidence and last-seen detail behind each flag. A lookup raises `quota_exceeded` once a key's organization has spent its quota, or a paid key has reached its overage cap (see Errors):
+Where the key stays private (see above), the Data plan answers every field: `is_hosting`, `is_cdn`, `is_bot` and the five proxy flags as well, ISP proxies (`is_ispproxy`, with its `ispproxy` detail) among them, the carrier and satellite flags, the five service flags (SSH, SMTP, web, DNS resolver and BitTorrent), `bot` (whose bot it is and whether its operator vouches for the address), `user_agent` (whether a user agent you send is borne out by the address: see below), city-level `location`, the AS's `type`, the `company` and the `abuse` contact, and the provider (its ID and its name), confidence and last-seen detail behind each flag. A lookup raises `quota_exceeded` once a key's organization has spent its quota, or a paid key has reached its overage cap (see Errors):
 
 ```js
 const client = new VPNDetection({ apiKey: import.meta.env.VPNDETECTION_API_KEY });
@@ -302,7 +302,7 @@ The library is ES2022 and needs only what a browser has, `fetch` and, for PKCE, 
 
 ### Absent is not false
 
-A free key's answers leave out `isHosting`, `isCdn`, `isBot`, the four proxy flags, the carrier, satellite and service flags, `bot`, `company` and `abuse`, and of the detail behind each flag they carry only Tor's and relay's; they leave out the AS's `type` too. A field your key's plan does not include is `undefined`, which means "not in your plan" rather than "checked, and no". `capReached` is `false` on every answer today. An answer whose `capReached` is true would also leave out `isVpn`, and would raise `quota_exceeded`, so in the error's `result` `isVpn` and `asn.type` are `undefined`, never `false` or an empty string: `result.raw` shows they were not served.
+A free key's answers leave out `isHosting`, `isCdn`, `isBot`, the five proxy flags (`isIspproxy` among them), the carrier, satellite and service flags, `bot`, `company` and `abuse`, and of the detail behind each flag they carry only Tor's and relay's; they leave out the AS's `type` too. A field your key's plan does not include is `undefined`, which means "not in your plan" rather than "checked, and no". `capReached` is `false` on every answer today. An answer whose `capReached` is true would also leave out `isVpn`, and would raise `quota_exceeded`, so in the error's `result` `isVpn` and `asn.type` are `undefined`, never `false` or an empty string: `result.raw` shows they were not served.
 
 ```js
 result.isHosting ?? false        // when you only want the flag
