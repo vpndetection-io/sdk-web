@@ -82,6 +82,15 @@ if (needsVersion('1.7.0', 'is_bot and bot') === false) {
     };
 }
 
+// is_ispproxy and ispproxy, read by the client from 2.1.0. Both are a paid plan's, so every check here takes
+// either present or absent, and a populated ispproxy carries its five documented keys (no hits).
+if (needsVersion('2.1.0', 'is_ispproxy and ispproxy') === false) {
+    MEMBERS.ispproxy = {
+        required: ['provider', 'provider_name', 'first_seen', 'last_seen', 'confidence'],
+        optional: [],
+    };
+}
+
 // The AS's type, a paid plan's member that a free key's answer leaves out. The client reads an
 // answer without it from 1.9.0, and from 2.0.0 a Result's `asn.type` is absent where the wire left
 // it out, never an empty string.
