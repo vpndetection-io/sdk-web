@@ -1,12 +1,12 @@
 import type {
     AbuseContact, Asn as WireAsn, BitTorrentDetail, BotDetail, CarrierDetail, ClassDetail, Company, DnsResolverDetail,
-    Location, LookupResponse as WireLookupResponse, ProxyDetail, PubproxyDetail, SatelliteDetail, SmtpDetail,
-    SshDetail, UserAgentVerdict, VpnDetail as WireVpnDetail, WebDetail,
+    IspproxyDetail, Location, LookupResponse as WireLookupResponse, ProxyDetail, PubproxyDetail, SatelliteDetail,
+    SmtpDetail, SshDetail, UserAgentVerdict, VpnDetail as WireVpnDetail, WebDetail,
 } from './generated/types.gen.js';
 
 export type {
-    AbuseContact, BitTorrentDetail, BotDetail, CarrierDetail, ClassDetail, Company, DnsResolverDetail, Location,
-    ProxyDetail, PubproxyDetail, SatelliteDetail, SmtpDetail, SshDetail, UserAgentVerdict, WebDetail,
+    AbuseContact, BitTorrentDetail, BotDetail, CarrierDetail, ClassDetail, Company, DnsResolverDetail, IspproxyDetail,
+    Location, ProxyDetail, PubproxyDetail, SatelliteDetail, SmtpDetail, SshDetail, UserAgentVerdict, WebDetail,
 };
 
 // Members every answer carries that an `Asn` written out by hand before 1.7.0
@@ -72,6 +72,12 @@ export interface Result {
     isResproxy?: boolean;
     isDcproxy?: boolean;
     isMobproxy?: boolean;
+    /**
+     * Whether the address is one an ISP proxy service sells or runs on: a proxy server in a datacenter, on
+     * address space an internet service provider registers or announces. On a paid plan: absent on a free key.
+     * `ispproxy` says whose and how sure.
+     */
+    isIspproxy?: boolean;
     isPubproxy?: boolean;
     /** Whether the address is announced from many places at once. Every plan includes this. */
     isAnycast?: boolean;
@@ -104,6 +110,13 @@ export interface Result {
     resproxy?: ProxyDetail;
     dcproxy?: ProxyDetail;
     mobproxy?: ProxyDetail;
+    /**
+     * Detail for `isIspproxy`: `{}` when it is false, and every key when it is true. `provider` is an
+     * empty string where the address is unattributed, and `confidence` is `high`, `medium` or `low`; a value
+     * the API adds comes back as served. Not a `ProxyDetail`: it has no `hits`, `hits_days_pct` or
+     * `providers_num`.
+     */
+    ispproxy?: IspproxyDetail;
     pubproxy?: PubproxyDetail;
     carrier?: CarrierDetail;
     satellite?: SatelliteDetail;
@@ -156,14 +169,14 @@ export interface Result {
 // undefined. A member the spec adds fails to compile here until it is named.
 const RESULT_NAMES: Record<Exclude<keyof LookupResponse, 'is_bogon'>, Exclude<keyof Result, 'raw' | 'isBogon'>> = {
     ip: 'ip', is_vpn: 'isVpn', is_hosting: 'isHosting', is_relay: 'isRelay', is_tor: 'isTor', is_cdn: 'isCdn',
-    is_resproxy: 'isResproxy', is_dcproxy: 'isDcproxy', is_mobproxy: 'isMobproxy', is_pubproxy: 'isPubproxy',
-    is_anycast: 'isAnycast', is_carrier: 'isCarrier', is_satellite: 'isSatellite', is_ssh: 'isSsh',
-    is_smtp: 'isSmtp', is_web: 'isWeb', is_dns_resolver: 'isDnsResolver', is_bittorrent: 'isBittorrent',
-    is_bot: 'isBot', cap_reached: 'capReached', bot: 'bot', user_agent: 'userAgent',
+    is_resproxy: 'isResproxy', is_dcproxy: 'isDcproxy', is_mobproxy: 'isMobproxy', is_ispproxy: 'isIspproxy',
+    is_pubproxy: 'isPubproxy', is_anycast: 'isAnycast', is_carrier: 'isCarrier', is_satellite: 'isSatellite',
+    is_ssh: 'isSsh', is_smtp: 'isSmtp', is_web: 'isWeb', is_dns_resolver: 'isDnsResolver',
+    is_bittorrent: 'isBittorrent', is_bot: 'isBot', cap_reached: 'capReached', bot: 'bot', user_agent: 'userAgent',
     vpn: 'vpn', hosting: 'hosting', relay: 'relay', tor: 'tor', cdn: 'cdn', resproxy: 'resproxy', dcproxy: 'dcproxy',
-    mobproxy: 'mobproxy', pubproxy: 'pubproxy', carrier: 'carrier', satellite: 'satellite', ssh: 'ssh', smtp: 'smtp',
-    web: 'web', dns_resolver: 'dnsResolver', bittorrent: 'bittorrent', location: 'location', asn: 'asn',
-    company: 'company', hostname: 'hostname', abuse: 'abuse',
+    mobproxy: 'mobproxy', ispproxy: 'ispproxy', pubproxy: 'pubproxy', carrier: 'carrier', satellite: 'satellite',
+    ssh: 'ssh', smtp: 'smtp', web: 'web', dns_resolver: 'dnsResolver', bittorrent: 'bittorrent', location: 'location',
+    asn: 'asn', company: 'company', hostname: 'hostname', abuse: 'abuse',
 };
 
 export function toResult(body: WireLookupResponse): Result {

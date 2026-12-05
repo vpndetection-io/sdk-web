@@ -183,6 +183,11 @@ test('a member of the wrong type is a retried server_error carrying its status',
         'a last_seen of 5': [look, { ...lookup, hosting: { last_seen: 5 } }],
         'dcproxy hits of "3"': [look, { ...lookup, dcproxy: { hits: '3' } }],
         'resproxy hits of 1.5': [look, { ...lookup, resproxy: { hits: 1.5 } }],
+        'is_ispproxy as "yes"': [look, { ...lookup, is_ispproxy: 'yes' }],
+        'an ispproxy detail of "x"': [look, { ...lookup, ispproxy: 'x' }],
+        'an ispproxy provider of 1': [look, { ...lookup, ispproxy: { provider: 1 } }],
+        'an ispproxy provider_name of 1': [look, { ...lookup, ispproxy: { provider_name: 1 } }],
+        'an ispproxy confidence of 1': [look, { ...lookup, ispproxy: { confidence: 1 } }],
         'pubproxy num_ports of "2"': [look, { ...lookup, pubproxy: { num_ports: '2' } }],
         'pubproxy entry of "yes"': [look, { ...lookup, pubproxy: { entry: 'yes' } }],
         'pubproxy protocols of [1]': [look, { ...lookup, pubproxy: { protocols: [1] } }],
@@ -312,6 +317,8 @@ test('a date or date-time that is not RFC 3339 is a retried server_error', async
         cases.push([`hosting last_seen ${value}`, look, { ...lookup, hosting: { last_seen: value } }]);
         cases.push([`dcproxy first_seen ${value}`, look, { ...lookup, dcproxy: { first_seen: value } }]);
         cases.push([`pubproxy last_seen ${value}`, look, { ...lookup, pubproxy: { last_seen: value } }]);
+        cases.push([`ispproxy first_seen ${value}`, look, { ...lookup, ispproxy: { first_seen: value } }]);
+        cases.push([`ispproxy last_seen ${value}`, look, { ...lookup, ispproxy: { last_seen: value } }]);
     }
     await Promise.all(cases.map(async ([name, call, served]) => {
         const c = rawClient(body(JSON.stringify(served)), { retries: 1 });
@@ -362,8 +369,8 @@ test('each date kind is the format the spec names', async () => {
     }
     const tables = {
         VpnDetail: shapes.VPN_DETAIL_TYPES, ClassDetail: shapes.CLASS_DETAIL_TYPES,
-        ProxyDetail: shapes.PROXY_DETAIL_TYPES, PubproxyDetail: shapes.PUBPROXY_DETAIL_TYPES,
-        EntitlementApikey: shapes.ENTITLEMENT_APIKEY_TYPES,
+        ProxyDetail: shapes.PROXY_DETAIL_TYPES, IspproxyDetail: shapes.ISPPROXY_DETAIL_TYPES,
+        PubproxyDetail: shapes.PUBPROXY_DETAIL_TYPES, EntitlementApikey: shapes.ENTITLEMENT_APIKEY_TYPES,
         EntitlementUsage: shapes.ENTITLEMENT_USAGE_TYPES, LookupResponse: shapes.LOOKUP_TYPES,
         Location: shapes.LOCATION_TYPES, Asn: shapes.ASN_TYPES, Entitlement: shapes.ENTITLEMENT_TYPES,
         CarrierDetail: shapes.CARRIER_DETAIL_TYPES, SatelliteDetail: shapes.SATELLITE_DETAIL_TYPES,
@@ -418,8 +425,8 @@ test('each type table covers every member of its generated type', async () => {
     const tables = {
         LookupResponse: shapes.LOOKUP_TYPES, VpnDetail: shapes.VPN_DETAIL_TYPES,
         ClassDetail: shapes.CLASS_DETAIL_TYPES, ProxyDetail: shapes.PROXY_DETAIL_TYPES,
-        PubproxyDetail: shapes.PUBPROXY_DETAIL_TYPES, Location: shapes.LOCATION_TYPES, Asn: shapes.ASN_TYPES,
-        BatchLookupError: shapes.BATCH_ERROR_TYPES,
+        IspproxyDetail: shapes.ISPPROXY_DETAIL_TYPES, PubproxyDetail: shapes.PUBPROXY_DETAIL_TYPES,
+        Location: shapes.LOCATION_TYPES, Asn: shapes.ASN_TYPES, BatchLookupError: shapes.BATCH_ERROR_TYPES,
         Entitlement: shapes.ENTITLEMENT_TYPES, EntitlementApikey: shapes.ENTITLEMENT_APIKEY_TYPES,
         EntitlementPlan: shapes.ENTITLEMENT_PLAN_TYPES, EntitlementUsage: shapes.ENTITLEMENT_USAGE_TYPES,
         CarrierDetail: shapes.CARRIER_DETAIL_TYPES, SatelliteDetail: shapes.SATELLITE_DETAIL_TYPES,

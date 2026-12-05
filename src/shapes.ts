@@ -38,11 +38,12 @@ type Kind = 'string' | 'integer' | 'number' | 'boolean' | 'object' | 'array' | '
 export const LOOKUP_TYPES: Record<string, Kind> = {
     ip: 'string', is_bogon: 'boolean', is_vpn: 'boolean', is_hosting: 'boolean', is_relay: 'boolean', is_tor: 'boolean',
     is_cdn: 'boolean', is_resproxy: 'boolean', is_dcproxy: 'boolean', is_mobproxy: 'boolean',
-    is_pubproxy: 'boolean', is_anycast: 'boolean', is_carrier: 'boolean', is_satellite: 'boolean', is_ssh: 'boolean',
-    is_smtp: 'boolean', is_web: 'boolean', is_dns_resolver: 'boolean', is_bittorrent: 'boolean', vpn: 'object',
-    hosting: 'object', relay: 'object', tor: 'object', cdn: 'object', resproxy: 'object', dcproxy: 'object',
-    mobproxy: 'object', pubproxy: 'object', carrier: 'object', satellite: 'object', ssh: 'object', smtp: 'object',
-    web: 'array', dns_resolver: 'object', bittorrent: 'object', location: 'object', asn: 'object',
+    is_ispproxy: 'boolean', is_pubproxy: 'boolean', is_anycast: 'boolean', is_carrier: 'boolean',
+    is_satellite: 'boolean', is_ssh: 'boolean', is_smtp: 'boolean', is_web: 'boolean', is_dns_resolver: 'boolean',
+    is_bittorrent: 'boolean', vpn: 'object', hosting: 'object', relay: 'object', tor: 'object', cdn: 'object',
+    resproxy: 'object', dcproxy: 'object', mobproxy: 'object', ispproxy: 'object', pubproxy: 'object',
+    carrier: 'object', satellite: 'object', ssh: 'object', smtp: 'object', web: 'array', dns_resolver: 'object',
+    bittorrent: 'object', location: 'object', asn: 'object',
     company: 'object', hostname: 'string', abuse: 'object', cap_reached: 'boolean',
     is_bot: 'boolean', bot: 'object', user_agent: 'object',
 };
@@ -55,6 +56,10 @@ export const CLASS_DETAIL_TYPES: Record<string, Kind> = {
 export const PROXY_DETAIL_TYPES: Record<string, Kind> = {
     provider: 'string', provider_name: 'string', first_seen: 'date', last_seen: 'date', hits: 'integer',
     hits_days_pct: 'integer', providers_num: 'integer',
+};
+// `confidence` is read as any string, so a value the API adds comes back as served.
+export const ISPPROXY_DETAIL_TYPES: Record<string, Kind> = {
+    provider: 'string', provider_name: 'string', first_seen: 'date', last_seen: 'date', confidence: 'string',
 };
 export const PUBPROXY_DETAIL_TYPES: Record<string, Kind> = {
     entry: 'boolean', exit: 'boolean', protocols: 'array', num_ports: 'integer', num_proxies: 'integer',
@@ -206,9 +211,9 @@ function lists(value: unknown, member: string, valid: (entry: unknown) => boolea
 const DETAILS: [string, Record<string, Kind>][] = [
     ['vpn', VPN_DETAIL_TYPES], ['hosting', CLASS_DETAIL_TYPES], ['relay', CLASS_DETAIL_TYPES],
     ['tor', CLASS_DETAIL_TYPES], ['cdn', CLASS_DETAIL_TYPES], ['resproxy', PROXY_DETAIL_TYPES],
-    ['dcproxy', PROXY_DETAIL_TYPES], ['mobproxy', PROXY_DETAIL_TYPES], ['pubproxy', PUBPROXY_DETAIL_TYPES],
-    ['carrier', CARRIER_DETAIL_TYPES], ['satellite', SATELLITE_DETAIL_TYPES], ['ssh', SSH_DETAIL_TYPES],
-    ['smtp', SMTP_DETAIL_TYPES], ['dns_resolver', DNS_RESOLVER_DETAIL_TYPES],
+    ['dcproxy', PROXY_DETAIL_TYPES], ['mobproxy', PROXY_DETAIL_TYPES], ['ispproxy', ISPPROXY_DETAIL_TYPES],
+    ['pubproxy', PUBPROXY_DETAIL_TYPES], ['carrier', CARRIER_DETAIL_TYPES], ['satellite', SATELLITE_DETAIL_TYPES],
+    ['ssh', SSH_DETAIL_TYPES], ['smtp', SMTP_DETAIL_TYPES], ['dns_resolver', DNS_RESOLVER_DETAIL_TYPES],
     ['bittorrent', BITTORRENT_DETAIL_TYPES], ['bot', BOT_DETAIL_TYPES],
 ];
 

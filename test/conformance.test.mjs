@@ -134,7 +134,7 @@ test('a bogon is answered locally in the full max shape', async () => {
 // case rather than passing it unread, so a member the corpus adds is asserted
 // here before it can pass vacuously.
 const DETAIL_KEYS = [
-    'vpn', 'hosting', 'dcproxy', 'pubproxy', 'carrier', 'satellite', 'ssh', 'smtp', 'web', 'dns_resolver',
+    'vpn', 'hosting', 'dcproxy', 'ispproxy', 'pubproxy', 'carrier', 'satellite', 'ssh', 'smtp', 'web', 'dns_resolver',
     'bittorrent', 'bot', 'location', 'asn', 'company', 'abuse', 'hostname',
 ];
 const EXPECT_KEYS = ['ip', 'isBogon', 'present', 'absent', 'emptyPresent', 'raises', 'heldAbsent', ...DETAIL_KEYS];
