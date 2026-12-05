@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.1.0 - 2026-12-05
+
+### Features
+
+- ISP Proxy IP: is_ispproxy and ispproxy on every answer ([`3384207`](https://github.com/vpndetection-io/sdk-web/commit/338420713139521561f13a2e3af4970af374253b))
+
 ## 2.0.0 - 2026-11-29
 
 ### Breaking changes
