@@ -74,8 +74,8 @@ export interface Result {
     isMobproxy?: boolean;
     /**
      * Whether the address is one an ISP proxy service sells or runs on: a proxy server in a datacenter, on
-     * address space an internet service provider registers or announces. On a paid plan: absent on a free key.
-     * `ispproxy` says whose and how sure.
+     * address space an internet service provider registers or announces, listed in the last 90 days. On a paid
+     * plan: absent on a free key. `ispproxy` says whose and how sure.
      */
     isIspproxy?: boolean;
     isPubproxy?: boolean;
