@@ -8,7 +8,7 @@ import type {
     BatchLookupRequest, BatchLookupResponse, Entitlement, LookupResponse,
 } from './generated/types.gen.js';
 
-import { bogonResult, isBogon, unmapped } from './bogon.js';
+import { bogonResult, canonical, isBogon, unmapped, wireAddress } from './bogon.js';
 import { CappedAnswerError, errorFromEntry, VPNDetectionError } from './errors.js';
 import { OauthApi } from './oauth.js';
 import { isBatch, isBatchError, isEntitlement, isLookup } from './shapes.js';
@@ -192,7 +192,9 @@ export class VPNDetection {
      * than sending their own, and take its answer, sent under the options of the
      * call that led it. An IPv4-mapped address (`::ffff:8.8.8.8`) is the IPv4
      * address it carries: judged, sent and cached as that, so the answer names
-     * `8.8.8.8`.
+     * `8.8.8.8`. Any other IPv6 address is judged, sent and cached in its
+     * canonical text (RFC 5952), so every spelling of one address is one cache
+     * entry, one stored entry and one request.
      *
      * With `userAgent`, the answer is cached, stored and shared on the address and
      * that agent together: apart from the address's plain answer and from another
@@ -207,10 +209,11 @@ export class VPNDetection {
         checkTimeout(options.timeoutMs);
         checkRetries(options.retries);
         const agent = checkUserAgent(options.userAgent);
-        const addr = unmapped(ip);
-        if (isBogon(addr)) {
-            return bogonResult(addr);
+        const carried = unmapped(ip);
+        if (isBogon(carried)) {
+            return bogonResult(carried);
         }
+        const addr = canonical(carried);
         // Raised here, past the cache and the retries: the answer is held and shared like any
         // other, and each read of it raises again.
         if (this.cache === null) {
@@ -313,7 +316,9 @@ export class VPNDetection {
      * with its answer as the error's `result`, fresh or cached. A per-call
      * `concurrency` below 1 is refused as `bad_request` before anything is sent.
      * An IPv4-mapped address is looked up as the IPv4 address it carries, and its
-     * answer keyed as you passed it. The batch endpoint needs a paid plan: a
+     * answer keyed as you passed it. So is an IPv6 address, looked up in its
+     * canonical text (RFC 5952): several spellings of one address send it once,
+     * and each is a key of the answer. The batch endpoint needs a paid plan: a
      * free-plan key's request of two or more addresses is a `bad_request`
      * (HTTP 402). A request of one address is answered as its lookup would be.
      *
@@ -331,7 +336,8 @@ export class VPNDetection {
         checkRetries(options.retries);
         const agents = checkUserAgents(options.userAgents);
         const asked = [...new Set(ips)];
-        const unique = [...new Set(asked.map(unmapped))];
+        const sent = asked.map(wireAddress);
+        const unique = [...new Set(sent)];
         const out = new Map<string, Result | VPNDetectionError>();
         const pending: string[] = [];
         // Every address that is neither a bogon nor cached goes through
@@ -402,8 +408,8 @@ export class VPNDetection {
         // settle in completion order, and a caller iterating the map should see
         // what they passed in. A capped answer is that address's error here, past
         // the cache and the store, which hold it as the answer it is.
-        return new Map(asked.map((ip) => {
-            const entry = out.get(unmapped(ip))!;
+        return new Map(asked.map((ip, i) => {
+            const entry = out.get(sent[i])!;
             return [ip, entry instanceof VPNDetectionError || entry.capReached !== true ? entry : new CappedAnswerError(entry)];
         }));
     }
@@ -560,7 +566,7 @@ function checkUserAgents(userAgents: unknown): Map<string, string> {
     for (const [ip, agent] of entries) {
         const checked = checkUserAgent(agent);
         if (checked !== undefined) {
-            agents.set(unmapped(String(ip)), checked);
+            agents.set(wireAddress(String(ip)), checked);
         }
     }
     return agents;

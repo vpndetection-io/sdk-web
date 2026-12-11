@@ -39,6 +39,33 @@ export function unmapped(ip: string): string {
 }
 
 /**
+ * The text an address is sent and cached as, so every spelling of one address is one cache entry and
+ * one request: {@link unmapped}, and then a valid IPv6 address in its canonical text (RFC 5952:
+ * lowercase, no leading zeros, the first longest run of zero groups as `::`). A bogon keeps the text
+ * `unmapped` gives it, which is what its answer carries, and a string that is no address is left as
+ * given.
+ */
+export function wireAddress(ip: string): string {
+    const addr = unmapped(ip);
+    return isBogon(addr) ? addr : canonical(addr);
+}
+
+/**
+ * A valid IPv6 address in RFC 5952 text, and any other string as given. The URL parser writes that
+ * form, and refuses what is not an address, which the lenient `v6ToInt` would not.
+ */
+export function canonical(ip: string): string {
+    if (!ip.includes(':') || !/^[0-9a-fA-F:.]+$/.test(ip)) {
+        return ip;
+    }
+    try {
+        return new URL(`http://[${ip}]`).hostname.slice(1, -1);
+    } catch {
+        return ip;
+    }
+}
+
+/**
  * The answer a bogon gets, in the full shape the API serves at its widest plan:
  * every flag present and false, every detail object present and empty, `web` an
  * empty list, `hostname` an empty string, and `location`, `asn`, `company` and

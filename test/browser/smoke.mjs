@@ -31,6 +31,7 @@ const ADMITTED = new Set([
     'host', 'cookie', 'date', 'dnt', 'keep-alive', 'te', 'via',
 ]);
 const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'Retry-After' };
+const SPELLINGS = JSON.parse(readFileSync(join(ROOT, 'testdata/testdata.json'), 'utf8')).ipv6Spellings;
 
 let server;
 let origin;
@@ -150,6 +151,26 @@ test('a batch is one POST, keyed by address, its bogon answered locally', async 
     assert.deepEqual(sent.map((r) => `${r.method} ${r.path}`), ['POST /batch']);
     assert.deepEqual(JSON.parse(sent[0].body).ips, ['45.83.91.1', '8.8.8.8']);
     assert.match(sent[0].headers['content-type'], /^application\/json/);
+});
+
+// The page's own URL parser writes the canonical text, so each spelling of an address in the corpus
+// is one request, for the text the corpus carries.
+test('every spelling of an IPv6 address is one request, for its canonical text', async () => {
+    assert.ok(SPELLINGS.length > 0);
+    for (const group of SPELLINGS) {
+        const asked = requests.length;
+        const got = await page.evaluate(async ([api, ips]) => {
+            const { VPNDetection } = await import('/dist/index.js');
+            const client = new VPNDetection({ baseUrl: api });
+            const named = [];
+            for (const ip of ips) {
+                named.push((await client.lookup(ip)).ip);
+            }
+            return named;
+        }, [API, group.ips]);
+        assert.deepEqual(got, group.ips.map(() => group.carries), group.why);
+        assert.deepEqual(requests.slice(asked).map((r) => decodeURIComponent(r.path)), [`/${group.carries}`], group.why);
+    }
 });
 
 // Retry-After is not a CORS-safelisted header: a page reads it only because the
@@ -294,8 +315,9 @@ test('PKCE in a page served over plain http is refused as bad_request', async ()
 });
 
 test('every request the client made stayed inside the CORS policy, and nothing else left', () => {
-    // The nine the tests above make, each once: nothing retried or sent twice.
-    assert.equal(requests.length, 9, requests.map((r) => `${r.method} ${r.path}`).join(', '));
+    // The nine the tests above make, and one for each group of IPv6 spellings, each once: nothing retried
+    // or sent twice.
+    assert.equal(requests.length, 9 + SPELLINGS.length, requests.map((r) => `${r.method} ${r.path}`).join(', '));
     for (const r of requests) {
         const extra = Object.keys(r.headers)
             .filter((name) => !ADMITTED.has(name) && !name.startsWith('sec-') && !name.startsWith('proxy-'));
@@ -343,6 +365,9 @@ async function answer(route) {
     }
     if (/^\/45\.83\.91\.\d+$/.test(url.pathname)) {
         return json(200, { ip: url.pathname.slice(1), is_vpn: true });
+    }
+    if (decodeURIComponent(url.pathname).includes(':')) {
+        return json(200, { ip: decodeURIComponent(url.pathname.slice(1)), is_vpn: true });
     }
     return json(404, { error: 'not found' });
 }
