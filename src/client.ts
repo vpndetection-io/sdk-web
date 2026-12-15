@@ -49,8 +49,8 @@ export interface Options {
      * Your API key, made in the console at https://app.vpndetection.io. A free key answers the
      * core answer on your organization's quota: `ip`, `is_vpn`, the Tor and relay members,
      * `is_anycast`, `hostname`, `location` to the country and `asn` without its `type`. Past the
-     * quota each lookup raises `quota_exceeded` until the quota resets. The Data plan answers
-     * every field. An answer with `cap_reached` true (none is today) raises `quota_exceeded`,
+     * quota each lookup raises `quota_exceeded` until the quota resets. A paid plan answers
+     * more fields. An answer with `cap_reached` true (none is today) raises `quota_exceeded`,
      * carrying it as `result`. A batch needs a paid plan, and `myEntitlement` a key. A key in a
      * web page is readable by anyone who opens the page.
      */
@@ -83,8 +83,8 @@ export interface CallOptions {
 /** Per-call options for `lookup` and `myIp`. */
 export interface LookupOptions extends CallOptions {
     /**
-     * The `User-Agent` of the client that came from this address. With every field, on a paid
-     * plan, the answer's `userAgent` then names the agent it claims
+     * The `User-Agent` of the client that came from this address. On a plan that
+     * answers it, the answer's `userAgent` then names the agent it claims
      * to be and whether this address bears that out. The empty string sends none, and a longer
      * one than the API's 1024 characters is sent whole for the API to cut.
      */

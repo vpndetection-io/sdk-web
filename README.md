@@ -33,7 +33,7 @@ It runs in Chrome and Edge 109, Firefox 115 ESR and Safari 16.4 or newer. TypeSc
 
 ## Usage
 
-**Start with a free API key**, no card needed: create one in the [console](https://app.vpndetection.io) and pass it in. A free key answers the core answer on its organization's quota: `ip`, `is_vpn`, Tor and relay detection, `is_anycast`, `hostname` (the reverse DNS name), and country-level `location` and `asn` with the AS's country and RPKI status. Past the quota, each lookup raises `quota_exceeded` until the quota resets. The Data plan answers every field, at the volume you need ([pricing](https://vpndetection.io/pricing)). A browser has no `process.env`: `import.meta.env.VPNDETECTION_API_KEY` stands for the key your bundler injects at build time (Vite exposes only variables whose names start with its `envPrefix`), and an extension reads its key from its own storage. In a page the address calling is the visitor's, so `myIp` tells you about the visitor:
+**Start with a free API key**, no card needed: create one in the [console](https://app.vpndetection.io) and pass it in. A free key answers the core answer on its organization's quota: `ip`, `is_vpn`, Tor and relay detection, `is_anycast`, `hostname` (the reverse DNS name), and country-level `location` and `asn` with the AS's country and RPKI status. Past the quota, each lookup raises `quota_exceeded` until the quota resets. A paid plan answers more fields, at the volume you need ([pricing](https://vpndetection.io/pricing)). A browser has no `process.env`: `import.meta.env.VPNDETECTION_API_KEY` stands for the key your bundler injects at build time (Vite exposes only variables whose names start with its `envPrefix`), and an extension reads its key from its own storage. In a page the address calling is the visitor's, so `myIp` tells you about the visitor:
 
 ```js
 import { VPNDetection, VPNDetectionError } from 'vpndetection-web';
@@ -58,17 +58,17 @@ try {
 }
 ```
 
-### On the Data plan
+### On a paid plan
 
-Where the key stays private (see above), the Data plan answers every field: `is_hosting`, `is_cdn`, `is_bot` and the five proxy flags as well, ISP proxies (`is_ispproxy`, with its `ispproxy` detail) among them, the carrier and satellite flags, the five service flags (SSH, SMTP, web, DNS resolver and BitTorrent), `bot` (whose bot it is and whether its operator vouches for the address), `user_agent` (whether a user agent you send is borne out by the address: see below), city-level `location`, the AS's `type`, the `company` and the `abuse` contact, and the provider (its ID and its name), confidence and last-seen detail behind each flag. A lookup raises `quota_exceeded` once a key's organization has spent its quota, or a paid key has reached its overage cap (see Errors):
+Where the key stays private (see above), a paid plan answers more fields, each plan its own set ([pricing](https://vpndetection.io/pricing)): `is_hosting`, `is_cdn`, `is_bot` and the five proxy flags as well, ISP proxies (`is_ispproxy`, with its `ispproxy` detail) among them, the carrier and satellite flags, the five service flags (SSH, SMTP, web, DNS resolver and BitTorrent), `bot` (whose bot it is and whether its operator vouches for the address), `user_agent` (whether a user agent you send is borne out by the address: see below), city-level `location`, the AS's `type`, the `company` and the `abuse` contact, and the provider (its ID and its name), confidence and last-seen detail behind each flag. A field your plan does not answer is absent from the answer. A lookup raises `quota_exceeded` once a key's organization has spent its quota, or a paid key has reached its overage cap (see Errors):
 
 ```js
 const client = new VPNDetection({ apiKey: import.meta.env.VPNDETECTION_API_KEY });
 
 const result = await client.lookup('45.83.91.1');
 console.log(result.isVpn);              // true
-console.log(result.isHosting);          // on a paid plan
-console.log(result.vpn?.provider);      // on a paid plan
+console.log(result.isHosting);          // on a plan that answers it
+console.log(result.vpn?.provider);      // on a plan that answers it
 ```
 
 An extension can sign its user in rather than ask them to paste a key: see Sign in with OAuth below.
@@ -84,7 +84,7 @@ It is never cached, since which address the browser is calling from is the quest
 
 ### A visitor's user agent
 
-Pass the `User-Agent` of the client you are deciding on, and on a paid plan the answer's `userAgent` names the agent it claims to be and whether this address bears that out: `verified` when the agent's operator vouches for the address, `spoofed` when it does not, `unverifiable` for a bot nothing can confirm, `not_bot` for a browser, an app or a script. Check for the values you know: one the API adds later comes back as the string it served.
+Pass the `User-Agent` of the client you are deciding on, and on a plan that answers it, the answer's `userAgent` names the agent it claims to be and whether this address bears that out: `verified` when the agent's operator vouches for the address, `spoofed` when it does not, `unverifiable` for a bot nothing can confirm, `not_bot` for a browser, an app or a script. Check for the values you know: one the API adds later comes back as the string it served.
 
 ```js
 const result = await client.lookup('66.249.66.1', {
@@ -105,8 +105,8 @@ const results = await client.lookupBatch(['66.249.66.1', '45.83.91.1'], {
 
 ```js
 const ent = await client.myEntitlement();
-console.log(ent.plan.name);         // Data, what to show
-console.log(ent.plan.key);          // data_4, what to compare against
+console.log(ent.plan.name);         // the plan's name, what to show
+console.log(ent.plan.key);          // the plan's key, what to compare against
 console.log(ent.usage.requests);    // 580
 console.log(ent.usage.window_end);  // when the quota resets
 ```
