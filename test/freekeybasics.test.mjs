@@ -40,7 +40,7 @@ function api(reply) {
 
 const client = (server, options = {}) => new VPNDetection({ fetch: server.fetch, retries: 2, ...options });
 
-const CAPPED = 'the organization\'s lookups with every field are used; this answer has the basics';
+const CAPPED = 'the organization\'s quota is used up; this answer has the basics';
 
 // The error a capped answer raises, whose `result` is the basics and nothing more.
 function assertCapped(err, label) {

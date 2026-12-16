@@ -207,7 +207,7 @@ test('a capped answer raises quota_exceeded in a page, its result has the basics
     }, API);
     assert.deepEqual(got, {
         kind: 'quota_exceeded', status: 200, retryable: false,
-        message: 'the organization\'s lookups with every field are used; this answer has the basics',
+        message: 'the organization\'s quota is used up; this answer has the basics',
         isVpn: undefined, served: false, capReached: true,
     });
 });

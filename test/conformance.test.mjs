@@ -159,7 +159,7 @@ async function answered(c, call) {
     assert.fail(`${c.name}: the call must raise ${c.expect.raises.kind}`);
 }
 
-const CAPPED = 'the organization\'s lookups with every field are used; this answer has the basics';
+const CAPPED = 'the organization\'s quota is used up; this answer has the basics';
 
 test('lookup preserves absent-versus-false across every plan shape', async () => {
     for (const c of data.lookup) {

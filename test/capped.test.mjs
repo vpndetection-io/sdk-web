@@ -11,7 +11,7 @@ import { CappedAnswerError, VPNDetection, VPNDetectionError } from '../dist/inde
 
 const IP = '146.70.116.130';
 const OTHER = '9.9.9.9';
-const MESSAGE = 'the organization\'s lookups with every field are used; this answer has the basics';
+const MESSAGE = 'the organization\'s quota is used up; this answer has the basics';
 
 const corpus = JSON.parse(readFileSync(new URL('../testdata/testdata.json', import.meta.url), 'utf8'));
 const FREE = corpus.lookup.find((c) => c.name === 'free-key-basics').body;

@@ -62,7 +62,7 @@ export class CappedAnswerError extends VPNDetectionError {
     constructor(result: Result) {
         super(
             'quota_exceeded',
-            'the organization\'s lookups with every field are used; this answer has the basics',
+            'the organization\'s quota is used up; this answer has the basics',
             200,
             undefined,
             result,
