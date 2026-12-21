@@ -1,9 +1,9 @@
-# [<img src="https://s3.vpndetection.io/vpndetection-public/brand/mark.svg" alt="VPNDetection" height="28"/>](https://vpndetection.io/) VPNDetection Web Client Library
+# [<img src="https://s3.vpndetection.io/vpndetection-public/brand/mark.svg" alt="VPNDetection" height="28"/>](https://vpndetection.io/?utm_source=readme&utm_medium=referral&utm_campaign=sdk-web) VPNDetection Web Client Library
 
 [![npm](https://img.shields.io/npm/v/vpndetection-web.svg)](https://www.npmjs.com/package/vpndetection-web)
 [![license](https://img.shields.io/npm/l/vpndetection-web.svg)](LICENSE)
 
-The official browser client library for the [VPNDetection](https://vpndetection.io) API, for a page's own scripts and for browser extensions.
+The official browser client library for the [VPNDetection](https://vpndetection.io/?utm_source=readme&utm_medium=referral&utm_campaign=sdk-web) API, for a page's own scripts and for browser extensions.
 
 It tells you whether an IP address is a VPN, residential proxy, Tor node, relay or hosting server.
 
@@ -33,7 +33,7 @@ It runs in Chrome and Edge 109, Firefox 115 ESR and Safari 16.4 or newer. TypeSc
 
 ## Usage
 
-**Start with a free API key**, no card needed: create one in the [console](https://app.vpndetection.io) and pass it in. A free key returns the core fields on its organization's quota: `ip`, `is_vpn`, Tor and relay detection, `is_anycast`, `hostname` (the reverse DNS name), and country-level `location` and `asn` with the AS's country and RPKI status. Past the quota, each lookup raises `quota_exceeded` until the quota resets. A paid plan answers more fields, at the volume you need ([pricing](https://vpndetection.io/pricing)). A browser has no `process.env`: `import.meta.env.VPNDETECTION_API_KEY` stands for the key your bundler injects at build time (Vite exposes only variables whose names start with its `envPrefix`), and an extension reads its key from its own storage. In a page the address calling is the visitor's, so `myIp` tells you about the visitor:
+**Start with a free API key**, no card needed: create one in the [console](https://app.vpndetection.io/?utm_source=readme&utm_medium=referral&utm_campaign=sdk-web) and pass it in. A free key returns the core fields on its organization's quota: `ip`, `is_vpn`, Tor and relay detection, `is_anycast`, `hostname` (the reverse DNS name), and country-level `location` and `asn` with the AS's country and RPKI status. Past the quota, each lookup raises `quota_exceeded` until the quota resets. A paid plan answers more fields, at the volume you need ([pricing](https://vpndetection.io/pricing?utm_source=readme&utm_medium=referral&utm_campaign=sdk-web)). A browser has no `process.env`: `import.meta.env.VPNDETECTION_API_KEY` stands for the key your bundler injects at build time (Vite exposes only variables whose names start with its `envPrefix`), and an extension reads its key from its own storage. In a page the address calling is the visitor's, so `myIp` tells you about the visitor:
 
 ```js
 import { VPNDetection, VPNDetectionError } from 'vpndetection-web';
@@ -60,7 +60,7 @@ try {
 
 ### On a paid plan
 
-Where the key stays private (see above), a paid plan answers more fields, each plan its own set ([pricing](https://vpndetection.io/pricing)): `is_hosting`, `is_cdn`, `is_bot` and the five proxy flags as well, ISP proxies (`is_ispproxy`, with its `ispproxy` detail) among them, the carrier and satellite flags, the five service flags (SSH, SMTP, web, DNS resolver and BitTorrent), `bot` (whose bot it is and whether its operator vouches for the address), `user_agent` (whether a user agent you send is borne out by the address: see below), city-level `location`, the AS's `type`, the `company` and the `abuse` contact, and the provider (its ID and its name), confidence and last-seen detail behind each flag. A field your plan does not answer is absent from the answer. A lookup raises `quota_exceeded` once a key's organization has spent its quota, or a paid key has reached its overage cap (see Errors):
+Where the key stays private (see above), a paid plan answers more fields, each plan its own set ([pricing](https://vpndetection.io/pricing?utm_source=readme&utm_medium=referral&utm_campaign=sdk-web)): `is_hosting`, `is_cdn`, `is_bot` and the five proxy flags as well, ISP proxies (`is_ispproxy`, with its `ispproxy` detail) among them, the carrier and satellite flags, the five service flags (SSH, SMTP, web, DNS resolver and BitTorrent), `bot` (whose bot it is and whether its operator vouches for the address), `user_agent` (whether a user agent you send is borne out by the address: see below), city-level `location`, the AS's `type`, the `company` and the `abuse` contact, and the provider (its ID and its name), confidence and last-seen detail behind each flag. A field your plan does not answer is absent from the answer. A lookup raises `quota_exceeded` once a key's organization has spent its quota, or a paid key has reached its overage cap (see Errors):
 
 ```js
 const client = new VPNDetection({ apiKey: import.meta.env.VPNDETECTION_API_KEY });
@@ -319,7 +319,7 @@ There are official VPNDetection client libraries available for many languages in
 
 VPN Detection API: Accurate anonymity detection identifying VPNs, residential proxies, hosting servers, Tor nodes, CDNs, relays and more.
 
-[<picture><source media="(prefers-color-scheme: dark)" srcset="https://s3.vpndetection.io/vpndetection-public/brand/logo-dark.svg"><img src="https://s3.vpndetection.io/vpndetection-public/brand/logo.svg" alt="VPNDetection" height="40"/></picture>](https://vpndetection.io/)
+[<picture><source media="(prefers-color-scheme: dark)" srcset="https://s3.vpndetection.io/vpndetection-public/brand/logo-dark.svg"><img src="https://s3.vpndetection.io/vpndetection-public/brand/logo.svg" alt="VPNDetection" height="40"/></picture>](https://vpndetection.io/?utm_source=readme&utm_medium=referral&utm_campaign=sdk-web)
 
 ## License
 
