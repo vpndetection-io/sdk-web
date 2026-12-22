@@ -111,9 +111,11 @@ export interface Result {
     dcproxy?: ProxyDetail;
     mobproxy?: ProxyDetail;
     /**
-     * Detail for `isIspproxy`: `{}` when it is false, and every key when it is true. `provider` is an
-     * empty string where the address is unattributed, and `confidence` is `high`, `medium` or `low`; a value
-     * the API adds comes back as served. Not a `ProxyDetail`: it has no `hits`, `hits_days_pct` or
+     * Detail for `isIspproxy`: `{}` when it is false, and every key when it is true. `provider` is the
+     * proxy network's ID, an empty string where unattributed, and the likely one below `high` confidence.
+     * `confidence` is how sure we are that the address is an ISP proxy: `high` where we're sure, `medium`
+     * where it likely is, and `low` where it may be, on evidence too weak to block it on alone; a value the
+     * API adds comes back as served. Not a `ProxyDetail`: it has no `hits`, `hits_days_pct` or
      * `providers_num`.
      */
     ispproxy?: IspproxyDetail;
