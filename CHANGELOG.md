@@ -2,6 +2,25 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.1.1 - 2026-12-22
+
+### Fixes
+
+- Cache: hold at most 8,388,608 addresses, so a full one can evict ([`21b26cf`](https://github.com/vpndetection-io/sdk-web/commit/21b26cf8c0f2d7ce364761349588314efc772225))
+- Spec 2026.12.22: the ISP proxy confidence levels reworded ([`13ea088`](https://github.com/vpndetection-io/sdk-web/commit/13ea0884ff72a654ab9d5296e8536fb98487ac0e))
+- Refuse a user agent holding a lone surrogate ([`43e2631`](https://github.com/vpndetection-io/sdk-web/commit/43e2631fe1c68bac251e4a41d2366176124724a2))
+- Refuse an address that is not a string ([`4d90026`](https://github.com/vpndetection-io/sdk-web/commit/4d900266f57ac4c81ef0997642f79c15afec371e))
+- Refuse a cache size above 16,777,216 ([`b909e15`](https://github.com/vpndetection-io/sdk-web/commit/b909e152a14792fe7811adf2856604b8655b0a91))
+- A zoned IPv6 address is judged without its zone ([`acd6497`](https://github.com/vpndetection-io/sdk-web/commit/acd6497d8b5e136a23bc527d515c7c40b267748b))
+- README: a free key returns the core fields ([`0b2c51f`](https://github.com/vpndetection-io/sdk-web/commit/0b2c51f3d4f9c4bd8f2a35a89f552cbc9b295c0a))
+- Capped answer: say the organization's quota is used up ([`7054bb8`](https://github.com/vpndetection-io/sdk-web/commit/7054bb8c078a2d66e6a565d0ec9360056d10fde9))
+- Docs: a paid plan answers more fields, each plan its own ([`e84c6e5`](https://github.com/vpndetection-io/sdk-web/commit/e84c6e53e765436ec9f6562b014f5cf8ab6b9ec2))
+- Spec 2026.12.14.3: a paid plan answers its own fields ([`4117415`](https://github.com/vpndetection-io/sdk-web/commit/4117415f5b0495d1ec183e17c00bda656cd41722))
+- Spec 2026.12.14: an ISP proxy's medium confidence names no confirmed seller ([`c2d1ebe`](https://github.com/vpndetection-io/sdk-web/commit/c2d1ebed4026b24971afca2ba9e62807fc6d7503))
+- Cache: one entry for every spelling of an IPv6 address ([`ec9557f`](https://github.com/vpndetection-io/sdk-web/commit/ec9557f932a597464c27f4ff2c8190b91c802050))
+- Spec 2026.12.06: a public proxy flag turns false 90 days after the last sighting ([`9fa31a3`](https://github.com/vpndetection-io/sdk-web/commit/9fa31a3ff1f9769a466188ccc6977445b9a29002))
+- Spec 2026.12.05.2: a proxy flag turns false 90 days after the last sighting ([`0186ccf`](https://github.com/vpndetection-io/sdk-web/commit/0186ccf4a16b8ee81b0a4b3a9708e95c5c7b0df2))
+
 ## 2.1.0 - 2026-12-05
 
 ### Features
