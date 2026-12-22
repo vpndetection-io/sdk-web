@@ -231,6 +231,31 @@ test('a user agent that is no string, or agents that are no map, are refused bef
     assert.equal(o.requests.length, 0);
 });
 
+// A lone surrogate has no UTF-8 form: the query encoder threw on it, which read as `network` after
+// every retry, and a batch sent it on.
+test('a user agent with a lone surrogate is refused before anything is sent', async () => {
+    const o = origin();
+    const client = clientOn(o);
+    for (const userAgent of [`Mozilla/5.0 ${String.fromCharCode(0xd800)}`, `${String.fromCharCode(0xdc00)}Mozilla`]) {
+        for (const [call, run] of [
+            ['lookup', () => client.lookup(IP, { userAgent: userAgent })],
+            ['a bogon', () => client.lookup('10.0.0.1', { userAgent: userAgent })],
+            ['myIp', () => client.myIp({ userAgent: userAgent })],
+            ['lookupBatch', () => client.lookupBatch([IP], { userAgents: { [IP]: userAgent } })],
+            ['a Map of agents', () => client.lookupBatch([IP], { userAgents: new Map([[IP, userAgent]]) })],
+        ]) {
+            await assert.rejects(run, (err) => err.kind === 'bad_request'
+                && err.message === 'userAgent must be well-formed Unicode, with no lone surrogate', call);
+        }
+    }
+    assert.equal(o.requests.length, 0);
+
+    // A surrogate pair is one character, and is sent.
+    const paired = `Mozilla/5.0 ${String.fromCodePoint(0x1f600)}`;
+    await client.lookup(IP, { userAgent: paired });
+    assert.equal(new URL(o.requests[0].url).searchParams.get('user_agent'), paired);
+});
+
 test('a verdict without its members is unreadable, and a new verdict comes back as served', async () => {
     const serve = (verdict) => async () => new Response(JSON.stringify({ ip: IP, is_vpn: false, user_agent: verdict }), {
         status: 200, headers: { 'content-type': 'application/json' },

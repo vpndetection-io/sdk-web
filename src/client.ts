@@ -94,7 +94,8 @@ export interface LookupOptions extends CallOptions {
      * The `User-Agent` of the client that came from this address. On a plan that
      * answers it, the answer's `userAgent` then names the agent it claims
      * to be and whether this address bears that out. The empty string sends none, and a longer
-     * one than the API's 1024 characters is sent whole for the API to cut.
+     * one than the API's 1024 characters is sent whole for the API to cut. One holding a lone
+     * surrogate, which is not well-formed Unicode, is refused as `bad_request`.
      */
     userAgent?: string;
 }
@@ -582,6 +583,11 @@ function checkUserAgent(userAgent: unknown): string | undefined {
     }
     if (typeof userAgent !== 'string') {
         throw new VPNDetectionError('bad_request', `userAgent must be a string, got ${typeof userAgent}`);
+    }
+    // A lone surrogate has no UTF-8 form, so no request carries it as written. `isWellFormed` is newer
+    // than the browsers this library supports.
+    if (/\p{Surrogate}/u.test(userAgent)) {
+        throw new VPNDetectionError('bad_request', 'userAgent must be well-formed Unicode, with no lone surrogate');
     }
     return userAgent;
 }

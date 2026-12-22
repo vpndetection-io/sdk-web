@@ -99,7 +99,7 @@ const results = await client.lookupBatch(['66.249.66.1', '45.83.91.1'], {
 });
 ```
 
-`userAgents` is keyed by each address as you pass it in the list, as an object or a `Map`. An empty user agent sends none, a long one is sent whole, and the agent is never kept. An answer to a user agent is cached apart from the address's plain answer and from another agent's. A private or reserved address is still answered locally and carries no `userAgent`; neither does an answer from a free key.
+`userAgents` is keyed by each address as you pass it in the list, as an object or a `Map`. An empty user agent sends none, a long one is sent whole, one holding a lone UTF-16 surrogate is a `bad_request`, and the agent is never kept. An answer to a user agent is cached apart from the address's plain answer and from another agent's. A private or reserved address is still answered locally and carries no `userAgent`; neither does an answer from a free key.
 
 ### Your plan and usage
 
