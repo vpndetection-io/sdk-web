@@ -1,12 +1,14 @@
 // What `lookup`, `lookupBatch` and `isBogon` make of what they are handed before anything is sent: an
-// IPv6 address with a zone.
+// IPv6 address with a zone, and a value that is no address string.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { VPNDetection } from '../dist/index.js';
+import { VPNDetection, VPNDetectionError, isBogon } from '../dist/index.js';
 
 const ZONED_BOGONS = ['fe80::1%eth0', '::1%lo', 'fe80::1%12', '::ffff:10.0.0.1%eth0', 'FE80:0:0:0:0:0:0:1%eth0'];
+
+const NOT_STRINGS = [undefined, null, 5, {}, ['1.1.1.1'], new URL('http://1.1.1.1')];
 
 // An origin that answers any address as itself and records every request: a lookup's path, or the
 // addresses a batch carries.
@@ -24,6 +26,15 @@ function origin() {
         return Response.json({ ip: decodeURIComponent(url.pathname.slice(1)), is_vpn: false });
     };
     return { seen: seen, fetch: fetch };
+}
+
+function refused(message) {
+    return (err) => {
+        assert.ok(err instanceof VPNDetectionError, `wrong error type: ${err}`);
+        assert.equal(err.kind, 'bad_request');
+        assert.equal(err.message, message);
+        return true;
+    };
 }
 
 test('a zoned bogon is answered locally under the text as passed, a zoned public address sent as it was', async () => {
@@ -47,5 +58,43 @@ test('a zoned bogon is answered locally under the text as passed, a zoned public
         await client.lookup('2606:4700:4700::1111%eth0');
         await client.lookupBatch(['::ffff:8.8.8.8%eth0']);
         assert.deepEqual(o.seen, ['/2606%3A4700%3A4700%3A%3A1111%25eth0', ['::ffff:8.8.8.8%eth0']]);
+    }
+});
+
+test('a lookup of anything but a string is a bad_request before any request', async () => {
+    const o = origin();
+    const client = new VPNDetection({ fetch: o.fetch });
+    for (const ip of NOT_STRINGS) {
+        await assert.rejects(() => client.lookup(ip), refused('ip must be a string'), String(ip));
+    }
+    assert.deepEqual(o.seen, []);
+});
+
+// A string is iterable, so it was read as a batch of its characters.
+test('a batch that is a string, no iterable or holding a non-string is a bad_request before any request', async () => {
+    const o = origin();
+    const client = new VPNDetection({ fetch: o.fetch });
+    const batches = ['8.8.8.8', '', undefined, null, 5, {}, [8], ['1.1.1.1', null], new Set(['1.1.1.1', 5])];
+    for (const ips of batches) {
+        await assert.rejects(
+            () => client.lookupBatch(ips), refused('ips must be an array of address strings'), String(ips),
+        );
+    }
+    assert.deepEqual(o.seen, []);
+
+    function* listed() {
+        yield '1.1.1.1';
+        yield '10.0.0.1';
+    }
+    assert.deepEqual([...(await client.lookupBatch(listed())).keys()], ['1.1.1.1', '10.0.0.1']);
+    assert.deepEqual([...(await client.lookupBatch(new Set(['9.9.9.9']))).keys()], ['9.9.9.9']);
+    assert.equal((await client.lookupBatch([])).size, 0);
+});
+
+test('isBogon of anything but a string is false', () => {
+    const client = new VPNDetection();
+    for (const ip of NOT_STRINGS) {
+        assert.equal(isBogon(ip), false, String(ip));
+        assert.equal(client.isBogon(ip), false, String(ip));
     }
 });

@@ -211,8 +211,11 @@ export class VPNDetection {
      * An answer with `cap_reached` true (none is today) raises `quota_exceeded`, never
      * retried, with the answer as the error's `result`. It is cached a minute at most and
      * raises on each read of it.
+     *
+     * An `ip` that is not a string is refused as `bad_request` before any request.
      */
     async lookup(ip: string, options: LookupOptions = {}): Promise<Result> {
+        checkAddress(ip);
         // First, or a bogon and a cached address would answer any value.
         checkTimeout(options.timeoutMs);
         checkRetries(options.retries);
@@ -322,7 +325,9 @@ export class VPNDetection {
      * and a chunk that fails as a whole marks every address in it. An entry
      * answered with `cap_reached` true (none is today) is that entry's `quota_exceeded`,
      * with its answer as the error's `result`, fresh or cached. A per-call
-     * `concurrency` below 1 is refused as `bad_request` before anything is sent.
+     * `concurrency` below 1 is refused as `bad_request` before anything is sent,
+     * and so is an `ips` that is a string or not iterable, or holds anything but
+     * strings.
      * An IPv4-mapped address is looked up as the IPv4 address it carries, and its
      * answer keyed as you passed it. So is an IPv6 address, looked up in its
      * canonical text (RFC 5952): several spellings of one address send it once,
@@ -343,7 +348,7 @@ export class VPNDetection {
         checkTimeout(options.timeoutMs);
         checkRetries(options.retries);
         const agents = checkUserAgents(options.userAgents);
-        const asked = [...new Set(ips)];
+        const asked = [...new Set(checkAddresses(ips))];
         const sent = asked.map(wireAddress);
         const unique = [...new Set(sent)];
         const out = new Map<string, Result | VPNDetectionError>();
@@ -533,6 +538,23 @@ function checkApiKey(apiKey: unknown): string | undefined {
         throw new VPNDetectionError('bad_request', 'apiKey must not contain a character past U+00FF');
     }
     return key === '' ? undefined : key;
+}
+
+function checkAddress(ip: unknown): void {
+    if (typeof ip !== 'string') {
+        throw new VPNDetectionError('bad_request', 'ip must be a string');
+    }
+}
+
+/** A batch's addresses, listed. A string is iterable too, and read so is a batch of its characters. */
+function checkAddresses(ips: unknown): string[] {
+    const iterable = typeof ips !== 'string'
+        && typeof (ips as Partial<Iterable<unknown>> | null | undefined)?.[Symbol.iterator] === 'function';
+    const listed = iterable ? [...(ips as Iterable<unknown>)] : null;
+    if (listed === null || !listed.every((ip): ip is string => typeof ip === 'string')) {
+        throw new VPNDetectionError('bad_request', 'ips must be an array of address strings');
+    }
+    return listed;
 }
 
 /**

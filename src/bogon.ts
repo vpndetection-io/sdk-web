@@ -12,6 +12,10 @@ import type { LookupResponse, Result } from './types.js';
  * (`::ffff:8.8.8.8`) as the IPv4 address it carries.
  */
 export function isBogon(ip: string): boolean {
+    // A caller without types can pass anything, and what is no string is no address.
+    if (typeof ip !== 'string') {
+        return false;
+    }
     const addr = unmapped(unzoned(ip));
     if (addr.includes(':')) {
         const a = v6ToInt(addr);
