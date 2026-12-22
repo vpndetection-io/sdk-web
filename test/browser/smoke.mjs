@@ -138,6 +138,39 @@ test('a bogon is answered without a request', async () => {
     assert.equal(requests.length, asked, 'a bogon reached the network');
 });
 
+test('a zoned bogon is answered in the page, and what no request can carry is refused there', async () => {
+    const asked = requests.length;
+    const got = await page.evaluate(async (api) => {
+        const { VPNDetection, isBogon } = await import('/dist/index.js');
+        const client = new VPNDetection({ baseUrl: api });
+        const refused = async (fn) => {
+            try {
+                await fn();
+                return 'answered';
+            } catch (err) {
+                return `${err.kind}: ${err.message}`;
+            }
+        };
+        return {
+            zoned: (await client.lookup('fe80::1%eth0')).ip,
+            notAString: isBogon(5),
+            ip: await refused(() => client.lookup(null)),
+            ips: await refused(() => client.lookupBatch('8.8.8.8')),
+            agent: await refused(() => client.lookup('45.83.91.1', { userAgent: String.fromCharCode(0xd800) })),
+            max: await refused(async () => new VPNDetection({ cache: { max: 2 ** 32 } })),
+        };
+    }, API);
+    assert.deepEqual(got, {
+        zoned: 'fe80::1%eth0',
+        notAString: false,
+        ip: 'bad_request: ip must be a string',
+        ips: 'bad_request: ips must be an array of address strings',
+        agent: 'bad_request: userAgent must be well-formed Unicode, with no lone surrogate',
+        max: 'bad_request: cache.max must be at most 16777216',
+    });
+    assert.equal(requests.length, asked, 'something reached the network');
+});
+
 test('a batch is one POST, keyed by address, its bogon answered locally', async () => {
     const asked = requests.length;
     const got = await page.evaluate(async (api) => {
