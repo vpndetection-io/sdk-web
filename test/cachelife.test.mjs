@@ -113,3 +113,17 @@ test('a cache TTL or size that is not a whole number from 1 is refused where it 
         assert.doesNotThrow(() => new VPNDetection({ fetch: api().fetch, cache: cache }));
     }
 });
+
+// A Map holds 2^24 entries at most in V8, so no larger cache could fill; lru-cache allocates room
+// for `max` at once, and threw a bare RangeError from 2^32.
+test('a cache size past what a Map holds is refused where it is set', () => {
+    for (const max of [2 ** 24 + 1, 2 ** 31, 2 ** 32, Number.MAX_SAFE_INTEGER]) {
+        assert.throws(() => new VPNDetection({ fetch: api().fetch, cache: { max: max } }), (err) => {
+            assert.ok(err instanceof VPNDetectionError, `${max}: ${err}`);
+            assert.equal(err.kind, 'bad_request', String(max));
+            assert.equal(err.message, 'cache.max must be at most 16777216', String(max));
+            return true;
+        });
+    }
+    assert.doesNotThrow(() => new VPNDetection({ fetch: api().fetch, cache: { max: 2 ** 24 } }));
+});
