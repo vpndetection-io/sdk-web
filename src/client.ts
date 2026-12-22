@@ -185,16 +185,16 @@ export class VPNDetection {
     /**
      * Classify one address.
      *
-     * A bogon is answered locally and never reaches the network. Everything
-     * else is served, then cached for this instance, and kept in the cache's
-     * `store` when it has one. Calls that miss the cache while a request for
-     * their address is in flight, a batch's included, await that request rather
-     * than sending their own, and take its answer, sent under the options of the
-     * call that led it. An IPv4-mapped address (`::ffff:8.8.8.8`) is the IPv4
-     * address it carries: judged, sent and cached as that, so the answer names
-     * `8.8.8.8`. Any other IPv6 address is judged, sent and cached in its
-     * canonical text (RFC 5952), so every spelling of one address is one cache
-     * entry, one stored entry and one request.
+     * A bogon is answered locally and never reaches the network, one with a zone
+     * (`fe80::1%eth0`) under the text as passed. Everything else is served, then
+     * cached for this instance, and kept in the cache's `store` when it has one.
+     * Calls that miss the cache while a request for their address is in flight, a
+     * batch's included, await that request rather than sending their own, and take
+     * its answer, sent under the options of the call that led it. An IPv4-mapped
+     * address (`::ffff:8.8.8.8`) is the IPv4 address it carries: judged, sent and
+     * cached as that, so the answer names `8.8.8.8`. Any other IPv6 address is
+     * judged, sent and cached in its canonical text (RFC 5952), so every spelling of
+     * one address is one cache entry, one stored entry and one request.
      *
      * With `userAgent`, the answer is cached, stored and shared on the address and
      * that agent together: apart from the address's plain answer and from another

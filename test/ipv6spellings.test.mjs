@@ -142,7 +142,7 @@ test('a bogon is answered locally, naming the address as it came', async () => {
 test('a string that is no IPv6 address is sent as given', async () => {
     const o = origin();
     const client = o.client({ cache: false });
-    const odd = ['2606:4700::1::2', '2001:db8::g', '12345::1', '1:2:3:4:5:6:7:8:9', '::1.2.3', '2001:DB8::1%eth0', ' 2001:db8::1'];
+    const odd = ['2606:4700::1::2', '2001:db8::g', '12345::1', '1:2:3:4:5:6:7:8:9', '::1.2.3', '2606:4700:4700::ABCD%eth0', ' 2001:db8::1'];
     for (const ip of odd) {
         await client.lookup(ip);
     }

@@ -7,17 +7,28 @@ import type { LookupResponse, Result } from './types.js';
  * IPv6 equivalents and the 6to4 and Teredo ranges that wrap them.
  *
  * These can never be VPN or proxy infrastructure, so the client answers them
- * itself and they never cost a request. An IPv4-mapped address
- * (`::ffff:8.8.8.8`) is judged as the IPv4 address it carries.
+ * itself and they never cost a request. An IPv6 address with a zone
+ * (`fe80::1%eth0`) is judged without it, and an IPv4-mapped address
+ * (`::ffff:8.8.8.8`) as the IPv4 address it carries.
  */
 export function isBogon(ip: string): boolean {
-    const addr = unmapped(ip);
+    const addr = unmapped(unzoned(ip));
     if (addr.includes(':')) {
         const a = v6ToInt(addr);
         return a === null ? false : v6().some((r) => (a & r.mask) === r.net);
     }
     const a = v4ToInt(addr);
     return a === null ? false : v4().some((r) => (a & r.mask) >>> 0 === r.net);
+}
+
+/**
+ * An IPv6 address without its zone, which names an interface of the machine that wrote it and is no
+ * part of the address, and any other string as given. For judging alone: what is sent, cached and
+ * answered keeps the zone. Done on the text, so nothing resolves the interface.
+ */
+function unzoned(ip: string): string {
+    const at = ip.indexOf('%');
+    return at !== -1 && at < ip.length - 1 && ip.slice(0, at).includes(':') ? ip.slice(0, at) : ip;
 }
 
 /**

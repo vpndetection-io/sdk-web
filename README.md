@@ -204,7 +204,7 @@ const client = new VPNDetection({ apiKey: import.meta.env.VPNDETECTION_API_KEY, 
 
 ### Private and reserved addresses
 
-Private, loopback, link-local, documentation and multicast addresses (and their IPv6 equivalents, including the 6to4 and Teredo ranges) can never be VPN or proxy infrastructure. The library answers them locally, so they cost no request and no quota:
+Private, loopback, link-local, documentation and multicast addresses (and their IPv6 equivalents, including the 6to4 and Teredo ranges) can never be VPN or proxy infrastructure. The library answers them locally, so they cost no request and no quota. An IPv6 address with a zone, such as `fe80::1%eth0`, is judged without it:
 
 ```js
 const result = await client.lookup('192.168.1.1');
