@@ -99,7 +99,7 @@ const results = await client.lookupBatch(['66.249.66.1', '45.83.91.1'], {
 });
 ```
 
-`userAgents` is keyed by each address as you pass it in the list, as an object or a `Map`. An empty user agent sends none, a long one is sent whole, one holding a lone UTF-16 surrogate is a `bad_request`, and the agent is never kept. An answer to a user agent is cached apart from the address's plain answer and from another agent's. A private or reserved address is still answered locally and carries no `userAgent`; neither does an answer from a free key.
+`userAgents` is keyed by each address as you pass it in the list, as an object or a `Map`. Two spellings of one address are sent as one, with one user agent: the last you give. An empty user agent sends none, a long one is sent whole, one holding a lone UTF-16 surrogate is a `bad_request`, and the agent is never kept. An answer to a user agent is cached apart from the address's plain answer and from another agent's. A private or reserved address is still answered locally and carries no `userAgent`; neither does an answer from a free key.
 
 ### Your plan and usage
 
@@ -153,7 +153,7 @@ const result2 = await client.lookup('45.83.91.1');
 console.log(result2.isVpn);  // true, no API request, result was cached
 ```
 
-You can change the default cache variables (max size, TTL, etc) on initialization, or even disable it. Each is a whole number from 1, and `max` is at most 16,777,216 (2^24). Room for `max` answers is set aside when the client is built, so keep it near what you need:
+You can change the default cache variables (max size, TTL, etc) on initialization, or even disable it. Each is a whole number from 1, and `max` is at most 16,777,216 (no more than 8,388,608 addresses are held, past which a full cache cannot reliably evict). Room for them is set aside when the client is built, so keep `max` near what you need:
 
 ```js
 const client = new VPNDetection({

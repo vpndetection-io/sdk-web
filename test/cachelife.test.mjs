@@ -125,5 +125,6 @@ test('a cache size past what a Map holds is refused where it is set', () => {
             return true;
         });
     }
-    assert.doesNotThrow(() => new VPNDetection({ fetch: api().fetch, cache: { max: 2 ** 24 } }));
+    // Allowed, and held to what a full cache can evict from: past 2^23 a set threw a bare RangeError.
+    assert.equal(new VPNDetection({ fetch: api().fetch, cache: { max: 2 ** 24 } }).cache.max, 2 ** 23);
 });
