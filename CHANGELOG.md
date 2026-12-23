@@ -2,6 +2,15 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.1.2 - 2026-12-23
+
+### Fixes
+
+- Judge an address of thousands of characters at once ([`41de394`](https://github.com/vpndetection-io/sdk-web/commit/41de394d2ccc6e43e5c20c06e7660dd241759345))
+- Refuse an address holding a lone surrogate ([`b88544b`](https://github.com/vpndetection-io/sdk-web/commit/b88544be6963e53ee57d9d7f877b67343fa0781c))
+- Send requests under Deno, where every call failed with nothing sent ([`1a2d5a1`](https://github.com/vpndetection-io/sdk-web/commit/1a2d5a1cddecfb571324e401f857a4ab7c1466a8))
+- Spec 2026.12.22.2: a spent quota, in place of an allowance ([`54db43a`](https://github.com/vpndetection-io/sdk-web/commit/54db43ae9ca774259a9e8e621a94bfee557967ec))
+
 ## 2.1.1 - 2026-12-22
 
 ### Fixes
