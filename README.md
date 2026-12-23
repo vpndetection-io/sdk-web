@@ -63,7 +63,7 @@ Bundle that file, since an extension may not load code from elsewhere, and give 
 
 ## On a public page, ask your own server
 
-Your server sees the visitor's address with every request, so it can look it up with a key nobody else reads. With [Express](https://docs.vpndetection.io/integrations/express?utm_source=readme&utm_medium=referral&utm_campaign=sdk-web), for instance:
+Your server sees the visitor's address with every request, so it can look it up with a key nobody else reads. With [Express](https://docs.vpndetection.io/sdks/express?utm_source=readme&utm_medium=referral&utm_campaign=sdk-web), for instance:
 
 ```js
 import express from 'express';
