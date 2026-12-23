@@ -1,5 +1,5 @@
-// An answer with `cap_reached: true` raises `quota_exceeded`: a free key's full answers for the UTC
-// day used up, or a paid key's quota with overage off, or its overage cap. The error is never
+// An answer with `cap_reached: true` raises `quota_exceeded`: an organization's quota used until it
+// resets, or a paid key's overage cap reached. The error is never
 // retried, carries the answer as `result`, and no option turns it off. A bogon and an answer without
 // a key never raise, as neither carries the flag.
 
@@ -125,8 +125,8 @@ test('an answer with cap_reached false is returned whole, not raised', async () 
     assert.equal(typeof result.asn.type, 'string');
 });
 
-test('the 429 a spent keyless day answers is still its own quota_exceeded, with no result', async () => {
-    const fetch = async () => Response.json({ error: 'lookups without an API key are used up for today' }, { status: 429 });
+test('the 429 a spent keyless quota answers is still its own quota_exceeded, with no result', async () => {
+    const fetch = async () => Response.json({ error: 'this address\'s quota without an API key is used until it resets' }, { status: 429 });
     const client = new VPNDetection({ fetch: fetch, retries: 2, cache: false });
     await assert.rejects(() => client.lookup(IP), (err) => {
         assert.equal(err.kind, 'quota_exceeded');

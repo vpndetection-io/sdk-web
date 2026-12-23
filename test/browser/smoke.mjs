@@ -31,6 +31,8 @@ const ADMITTED = new Set([
     'host', 'cookie', 'date', 'dnt', 'keep-alive', 'te', 'via',
 ]);
 const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'Retry-After' };
+const KEYLESS_SPENT = 'this address\'s quota without an API key is used until it resets; a free key answers on: '
+    + 'https://app.vpndetection.io/auth/signup?utm_source=api&utm_medium=referral&utm_campaign=keyless-limit';
 const SPELLINGS = JSON.parse(readFileSync(join(ROOT, 'testdata/testdata.json'), 'utf8')).ipv6Spellings;
 
 let server;
@@ -221,7 +223,7 @@ test('a 429 reads its exposed Retry-After as a throttle', async () => {
     assert.deepEqual(got, { kind: 'rate_limited', retryAfterSeconds: 7, status: 429 });
 });
 
-// A free key past its organization's full answers for the day gets the basics, without is_vpn and with
+// An answer past a reached cap comes with the basics, without is_vpn and with
 // cap_reached: the lookup raises quota_exceeded in a page too, the error carries the answer, and
 // isVpn is absent there while raw shows the answer left it out.
 test('a capped answer raises quota_exceeded in a page, its result has the basics and no isVpn', async () => {
@@ -245,8 +247,8 @@ test('a capped answer raises quota_exceeded in a page, its result has the basics
     });
 });
 
-// No Retry-After is a keyless lookup past its address's allowance for the day: sent once, whatever
-// the retries, and the API's message reaches the page.
+// No Retry-After is a keyless lookup past its address's quota: sent once, whatever the retries, and
+// the API's message reaches the page.
 test('a 429 without Retry-After is quota_exceeded, sent once, with the API\'s message', async () => {
     const asked = requests.length;
     const got = await page.evaluate(async (api) => {
@@ -259,9 +261,9 @@ test('a 429 without Retry-After is quota_exceeded, sent once, with the API\'s me
         }
     }, API);
     assert.deepEqual(got, {
-        kind: 'quota_exceeded', message: 'lookups without an API key are used up for today', status: 429, retryable: false,
+        kind: 'quota_exceeded', message: KEYLESS_SPENT, status: 429, retryable: false,
     });
-    assert.equal(requests.length - asked, 1, 'a spent allowance was retried');
+    assert.equal(requests.length - asked, 1, 'a spent quota was retried');
 });
 
 test('createPkce and pkceChallenge run on Web Crypto', async () => {
@@ -391,7 +393,7 @@ async function answer(route) {
         return json(429, { error: 'rate limit exceeded' }, { 'retry-after': '7' });
     }
     if (url.pathname === '/9.9.9.8') {
-        return json(429, { error: 'lookups without an API key are used up for today' });
+        return json(429, { error: KEYLESS_SPENT });
     }
     if (url.pathname === '/146.70.116.130') {
         return json(200, { ip: '146.70.116.130', is_relay: false, is_tor: false, cap_reached: true });

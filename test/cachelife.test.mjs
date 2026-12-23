@@ -1,5 +1,5 @@
-// An answer past a reached cap, a free key's full answers for the day or a paid key's quota, can
-// change as soon as the organization's UTC day, plan or cap does, so it is cached for a minute at
+// An answer past a reached cap, an organization's quota or a paid key's overage cap, can change as
+// soon as the quota resets or the plan or cap changes, so it is cached for a minute at
 // most, in memory and in a store, rather than for the client's TTL, and raises each time it is read.
 // Only `cap_reached` shortens it.
 

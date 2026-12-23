@@ -1,7 +1,7 @@
-// A keyless lookup past its address's allowance for the day is answered `429` with no
-// `Retry-After`: a spent allowance, which waiting does not clear. It is sent once, whatever the
-// retries, and reaches the caller as `quota_exceeded` with the API's own message, for a lookup,
-// myIp and a batch alike, against a local origin that counts what reaches it.
+// A keyless lookup past its address's quota is answered `429` with no `Retry-After`: a spent quota,
+// which retrying does not clear. It is sent once, whatever the retries, and reaches the caller as
+// `quota_exceeded` with the API's own message, for a lookup, myIp and a batch alike, against a
+// local origin that counts what reaches it.
 
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -29,11 +29,12 @@ async function origin(reply) {
     };
 }
 
-const SPENT = 'lookups without an API key are used up for today; a free key answers on: https://app.vpndetection.io/auth/signup';
+const SPENT = 'this address\'s quota without an API key is used until it resets; a free key answers on: '
+    + 'https://app.vpndetection.io/auth/signup?utm_source=api&utm_medium=referral&utm_campaign=keyless-limit';
 
-// A 429 with no Retry-After is a spent allowance, which waiting does not clear: with retries on, the
+// A 429 with no Retry-After is a spent quota, which retrying does not clear: with retries on, the
 // origin still sees one request, and the caller gets the API's own message.
-test('a keyless lookup past its address allowance for the day is sent once, as quota_exceeded', async () => {
+test('a keyless lookup past its address quota is sent once, as quota_exceeded', async () => {
     const spent = await origin((res) => {
         res.writeHead(429, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ error: SPENT }));

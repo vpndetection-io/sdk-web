@@ -1,9 +1,9 @@
-// A free-plan key past its organization's full answers for the UTC day gets the basics: no
-// `is_vpn` (the spec stopped requiring it in 2026.11.28), no AS `type`, and `cap_reached` true. Such
-// an answer raises `quota_exceeded` from a lookup, `myIp`, a batch entry, the cache and a store, with
-// the answer as the error's `result`, where `isVpn` and `asn.type` read as absent, never `false` or an
-// empty string, and `raw` shows what was served. A present `is_vpn` reads as served, and one that is
-// null or not a boolean is still no answer.
+// An answer past a reached cap comes with the basics: no `is_vpn` (the spec stopped requiring it in
+// 2026.11.28), no AS `type`, and `cap_reached` true. Such an answer raises `quota_exceeded` from a
+// lookup, `myIp`, a batch entry, the cache and a store, with the answer as the error's `result`,
+// where `isVpn` and `asn.type` read as absent, never `false` or an empty string, and `raw` shows what
+// was served. A present `is_vpn` reads as served, and one that is null or not a boolean is still no
+// answer.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
