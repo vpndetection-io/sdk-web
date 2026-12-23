@@ -243,7 +243,7 @@ try {
 }
 ```
 
-`kind` is one of `bad_request`, `unauthorized`, `forbidden`, `rate_limited`, `quota_exceeded`, `server_error` or `network`.
+`kind` is one of `bad_request`, `unauthorized`, `forbidden`, `rate_limited`, `quota_exceeded`, `server_error` or `network`. An address holding a lone UTF-16 surrogate is a `bad_request` and is never sent: in a batch, that address's alone.
 
 Note that `rate_limited` and `quota_exceeded` both arrive as HTTP 429 and are not the same thing. A rate limit is when the API faces extreme traffic bursts and so retrying later works; but a spent quota lasts until the quota resets (or, for a paid key's overage cap, until it is raised). The library retries rate limits for you, but not if your quota is spent: a `429` without `Retry-After` is sent once and arrives as `quota_exceeded` with the API's own message.
 

@@ -1,5 +1,5 @@
 // What `lookup`, `lookupBatch` and `isBogon` make of what they are handed before anything is sent: an
-// IPv6 address with a zone, and a value that is no address string.
+// IPv6 address with a zone, a value that is no address string, and text no request can carry.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -96,5 +96,33 @@ test('isBogon of anything but a string is false', () => {
     for (const ip of NOT_STRINGS) {
         assert.equal(isBogon(ip), false, String(ip));
         assert.equal(client.isBogon(ip), false, String(ip));
+    }
+});
+
+// A lone surrogate has no UTF-8 form: a lookup of one failed as `network` after three tries with nothing
+// sent, and a batch sent it on.
+test('an address holding a lone surrogate is a bad_request, in a batch that entry\'s alone', async () => {
+    const message = 'ip must be well-formed Unicode, with no lone surrogate';
+    for (const cache of [undefined, false]) {
+        const o = origin();
+        const client = new VPNDetection({ fetch: o.fetch, cache: cache });
+        const bad = [];
+        for (const lone of [String.fromCharCode(0xd800), String.fromCharCode(0xdfff)]) {
+            bad.push(`8.8.8.8${lone}`, `2606:4700:4700::1111%${lone}`, `fe80::1%${lone}`);
+        }
+        for (const ip of bad) {
+            await assert.rejects(() => client.lookup(ip), refused(message), ip);
+        }
+        const out = await client.lookupBatch(['1.1.1.1', ...bad]);
+        assert.deepEqual([...out.keys()], ['1.1.1.1', ...bad]);
+        assert.equal(out.get('1.1.1.1').isVpn, false);
+        for (const ip of bad) {
+            refused(message)(out.get(ip));
+        }
+        assert.deepEqual(o.seen, [['1.1.1.1']]);
+
+        // A surrogate pair is one character, and is sent.
+        await client.lookupBatch([`9.9.9.9${String.fromCodePoint(0x1f600)}`]);
+        assert.equal(o.seen.length, 2);
     }
 });

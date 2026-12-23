@@ -221,7 +221,8 @@ export class VPNDetection {
      * retried, with the answer as the error's `result`. It is cached a minute at most and
      * raises on each read of it.
      *
-     * An `ip` that is not a string is refused as `bad_request` before any request.
+     * An `ip` that is not a string, or holds a lone surrogate, is refused as `bad_request` before any
+     * request.
      */
     async lookup(ip: string, options: LookupOptions = {}): Promise<Result> {
         checkAddress(ip);
@@ -229,6 +230,9 @@ export class VPNDetection {
         checkTimeout(options.timeoutMs);
         checkRetries(options.retries);
         const agent = checkUserAgent(options.userAgent);
+        if (!isWellFormed(ip)) {
+            throw illFormed('ip');
+        }
         const carried = unmapped(ip);
         if (isBogon(carried)) {
             return bogonResult(carried);
@@ -336,7 +340,8 @@ export class VPNDetection {
      * with its answer as the error's `result`, fresh or cached. A per-call
      * `concurrency` below 1 is refused as `bad_request` before anything is sent,
      * and so is an `ips` that is a string or not iterable, or holds anything but
-     * strings.
+     * strings. An address holding a lone surrogate is that entry's `bad_request`,
+     * never sent.
      * An IPv4-mapped address is looked up as the IPv4 address it carries, and its
      * answer keyed as you passed it. So is an IPv6 address, looked up in its
      * canonical text (RFC 5952): several spellings of one address send it once,
@@ -369,6 +374,11 @@ export class VPNDetection {
         const shared: [string, Promise<Result | undefined>][] = [];
         const led = new Map<string, Deferred<Result>>();
         for (const ip of unique) {
+            // Its own error, never sent: one bad entry cannot lose the rest.
+            if (!isWellFormed(ip)) {
+                out.set(ip, illFormed('ip'));
+                continue;
+            }
             if (isBogon(ip)) {
                 out.set(ip, bogonResult(ip));
                 continue;
@@ -592,12 +602,20 @@ function checkUserAgent(userAgent: unknown): string | undefined {
     if (typeof userAgent !== 'string') {
         throw new VPNDetectionError('bad_request', `userAgent must be a string, got ${typeof userAgent}`);
     }
-    // A lone surrogate has no UTF-8 form, so no request carries it as written. `isWellFormed` is newer
-    // than the browsers this library supports.
-    if (/\p{Surrogate}/u.test(userAgent)) {
-        throw new VPNDetectionError('bad_request', 'userAgent must be well-formed Unicode, with no lone surrogate');
+    if (!isWellFormed(userAgent)) {
+        throw illFormed('userAgent');
     }
     return userAgent;
+}
+
+// A lone surrogate has no UTF-8 form, so no request carries it as written. By hand, as
+// `String.prototype.isWellFormed` is newer than the browsers this library supports.
+function isWellFormed(value: string): boolean {
+    return !/\p{Surrogate}/u.test(value);
+}
+
+function illFormed(name: string): VPNDetectionError {
+    return new VPNDetectionError('bad_request', `${name} must be well-formed Unicode, with no lone surrogate`);
 }
 
 /** A batch's user agents, keyed by each address as the batch sends it, every empty one dropped. */
