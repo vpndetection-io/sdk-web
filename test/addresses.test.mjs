@@ -126,3 +126,18 @@ test('an address holding a lone surrogate is a bad_request, in a batch that entr
         assert.equal(o.seen.length, 2);
     }
 });
+
+// The pattern that reads a dotted tail cost time quadratic in the text's length: through 2.1.1 a lookup
+// of 30,000 digits after a colon held the page for seconds.
+test('an address of thousands of characters is judged at once', async () => {
+    const o = origin();
+    const client = new VPNDetection({ fetch: o.fetch, cache: false });
+    const long = [`:${'1'.repeat(30_000)}`, `fe80::1%${'1'.repeat(30_000)}`];
+    const started = Date.now();
+    for (const ip of long) {
+        assert.equal(isBogon(ip), ip.startsWith('fe80'));
+        await client.lookup(ip);
+    }
+    await client.lookupBatch(long);
+    assert.ok(Date.now() - started < 1000, `${Date.now() - started} ms`);
+});

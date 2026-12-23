@@ -215,9 +215,16 @@ function v4ToInt(ip: string): number | null {
     return n;
 }
 
+// The longest text an IPv6 address takes: six groups of four and a dotted tail.
+const MAX_V6_TEXT = 45;
+
 // Handles the `::` run and a trailing IPv4 literal (::ffff:1.2.3.4), which
 // several of the canonical ranges use.
 function v6ToInt(ip: string): bigint | null {
+    // The tail pattern below costs time quadratic in the length, and a caller may pass thousands of characters.
+    if (ip.length > MAX_V6_TEXT) {
+        return null;
+    }
     let a = ip;
     const v4Tail = a.match(/(\d+\.\d+\.\d+\.\d+)$/);
     if (v4Tail) {
