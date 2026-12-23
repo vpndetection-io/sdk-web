@@ -1,6 +1,7 @@
 import pRetry from 'p-retry';
 
 import { errorFromResponse, VPNDetectionError } from './errors.js';
+import type { Client } from './generated/client/index.js';
 
 // The generated client puts a non-2xx body on `error` rather than `data`, and
 // types `response` as optional because a transport failure produces neither.
@@ -14,6 +15,19 @@ export function unwrap<T>(res: Res): T {
         throw errorFromResponse(res.response.status, res.response.headers, res.error ?? res.data);
     }
     return res.data as T;
+}
+
+/**
+ * The client as the generated calls may use it. They pass their options, `client` among them, to
+ * `get` and `post`, which spread them into `new Request()`, and Deno's Request reads a `client` of its
+ * own there and throws on ours, before anything is sent.
+ */
+export function withoutClientOption(client: Client): Client {
+    const drop = (send: Client['get']) => ((options: Parameters<Client['get']>[0]) => {
+        const sent = { ...options, client: undefined };
+        return send(sent);
+    }) as Client['get'];
+    return { ...client, get: drop(client.get), post: drop(client.post) };
 }
 
 /**

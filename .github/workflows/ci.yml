@@ -39,3 +39,20 @@ jobs:
       # newer Playwright would fetch.
       - run: pnpm exec playwright-core install --with-deps --no-shell chromium
       - run: pnpm run test:browser
+
+  # dist in Deno, against a local origin: its Request takes options a browser's ignores.
+  deno:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: pnpm
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: '2.9.9'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - run: deno test --no-check --no-lock --node-modules-dir=manual --allow-net test/deno/smoke.mjs

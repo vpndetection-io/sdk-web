@@ -14,7 +14,8 @@ import { OauthApi } from './oauth.js';
 import { isBatch, isBatchError, isEntitlement, isLookup } from './shapes.js';
 import { isCacheStore, lifeMs, storeScope, StoreTier, type CacheStore } from './store.js';
 import {
-    asError, checkConcurrency, checkRetries, checkTimeout, deadline, readable, strictEncode, withRetry,
+    asError, checkConcurrency, checkRetries, checkTimeout, deadline, readable, strictEncode, withoutClientOption,
+    withRetry,
 } from './transport.js';
 import { toResult, type Result } from './types.js';
 
@@ -148,13 +149,14 @@ export class VPNDetection {
         // Every path appended starts with a slash, and a second one is another
         // path, which the API answers with a redirect.
         const baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '');
-        this.client = createClient(createConfig({
+        // One client for the API and for the authorization server.
+        this.client = withoutClientOption(createClient(createConfig({
             baseUrl: baseUrl,
             ...(apiKey === undefined ? {} : { auth: bearerOnly(apiKey) }),
             // Looked up on each request rather than bound here, so a script that wraps
             // the page's fetch after this client is built still sees its requests.
             fetch: options.fetch ?? ((input, init) => globalThis.fetch(input, init)),
-        }));
+        })));
         this.retries = checkRetries(options.retries) ?? 2;
         this.timeoutMs = checkTimeout(options.timeoutMs) ?? DEFAULT_TIMEOUT_MS;
         this.limit = pLimit(checkConcurrency(options.concurrency) ?? 8);
