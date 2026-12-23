@@ -313,8 +313,8 @@ test("the README's sessionStorage store keeps an answer across a page reload", a
     const printed = [...readme.matchAll(/```js\n([\s\S]*?)```/g)].map((m) => m[1])
         .find((code) => code.includes('sessionStorage.getItem'));
     assert.ok(printed !== undefined, 'the README has no sessionStorage store');
-    assert.ok(printed.includes('import.meta.env.VPNDETECTION_API_KEY'), 'the README builds its client with a key');
-    const block = printed.replaceAll('import.meta.env.VPNDETECTION_API_KEY', "'pk_smoke'");
+    assert.ok(printed.includes('import.meta.env.VITE_VPNDETECTION_API_KEY'), 'the README builds its client with a key');
+    const block = printed.replaceAll('import.meta.env.VITE_VPNDETECTION_API_KEY', "'pk_smoke'");
     const lookUp = () => page.evaluate(async (code) => {
         const { VPNDetection } = await import('/dist/index.js');
         const client = new Function('VPNDetection', `${code}\nreturn client;`)(VPNDetection);

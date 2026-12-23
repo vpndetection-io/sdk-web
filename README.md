@@ -3,171 +3,113 @@
 [![npm](https://img.shields.io/npm/v/vpndetection-web.svg)](https://www.npmjs.com/package/vpndetection-web)
 [![license](https://img.shields.io/npm/l/vpndetection-web.svg)](LICENSE)
 
-The official browser client library for the [VPNDetection](https://vpndetection.io/?utm_source=readme&utm_medium=referral&utm_campaign=sdk-web) API, for a page's own scripts and for browser extensions.
-
-It tells you whether an IP address is a VPN, residential proxy, Tor node, relay or hosting server.
+Ask from a web page or a browser extension what the visitor's own address hides: a VPN, a proxy, Tor or a relay. Read first who can see your key. This is the official browser library for the [VPNDetection](https://vpndetection.io/?utm_source=readme&utm_medium=referral&utm_campaign=sdk-web) API.
 
 ## Getting Started
 
-**An API key in a web page is public.** Anyone who opens the page can read it from the page's source or its network requests and use it as you would: spend your organization's quota and, if the key may download databases, download every database your organization is licensed for. In a page, call the API from your own server and hand the page its answer. A key belongs only where the person it belongs to is the only one who can read it, such as their own browser extension or an internal tool, and there a key that may only look up. A page that must hold one anyway holds a key that may only look up, on an organization whose quota you can spare.
+**A key in a web page is public.** Everybody who opens the page can copy it from the source or the network tab, then spend your organization's quota with it and, unless you took that permission away, download the databases you hold a license for. So where your code runs decides who asks:
+
+| Your code runs in | Who can read the key | Do this |
+| --- | --- | --- |
+| a public page | every visitor | let your own server ask, and give the page [the decision](#on-a-public-page-ask-your-own-server) |
+| a browser extension | the person who installed it | ask each person for a key of their own |
+| an internal page | your colleagues | use a key that can do one thing, [from one place](#on-an-internal-page) |
+
+The library is for the last two:
 
 ```bash
 npm install vpndetection-web
 ```
 
-Or, with no build step, import it from jsDelivr in a module script:
+Here is the popup of an extension that warns its user before a bank or a ticket shop does. It reads the key the person saved on your options page, and opens that page if there is none yet. A [free key](https://app.vpndetection.io/auth/signup?utm_source=readme&utm_medium=referral&utm_campaign=sdk-web) is enough, no card needed. What the popup asks about is the address its user is browsing from:
+
+```js
+// popup.js
+import { VPNDetection } from 'vpndetection-web';
+
+// What a strict site tends to do with somebody on this connection.
+async function outcome(apiKey) {
+    const client = new VPNDetection({ apiKey: apiKey, timeoutMs: 5000 });
+    try {
+        const me = await client.myIp();
+        if (me.isRelay) {
+            return 'allow'; // iCloud Private Relay, or an office
+        }
+        if (me.isTor) {
+            return 'refuse';
+        }
+        return me.isVpn ? 'ask' : 'allow';
+    } catch (err) {
+        console.warn(err.kind, err.message);
+        return undefined;
+    }
+}
+
+const WARNINGS = {
+    allow: 'Nothing about your connection stands out.',
+    ask: 'Sites can tell you are on a VPN. Expect an extra code when you sign in.',
+    refuse: 'Sites can tell you are on Tor, and some will turn you away.',
+};
+const { apiKey } = await chrome.storage.local.get('apiKey');
+if (apiKey) {
+    const warning = WARNINGS[await outcome(apiKey)] ?? 'Your connection could not be checked.';
+    document.querySelector('#status').textContent = warning;
+} else {
+    await chrome.runtime.openOptionsPage();
+}
+```
+
+Bundle that file, since an extension may not load code from elsewhere, and give its script tag `type="module"`. The manifest needs the `storage` permission and an options page, and no host permission, because the API answers any origin.
+
+## On a public page, ask your own server
+
+Your server sees the visitor's address with every request, so it can look it up with a key nobody else reads. With [Express](https://docs.vpndetection.io/integrations/express?utm_source=readme&utm_medium=referral&utm_campaign=sdk-web), for instance:
+
+```js
+import express from 'express';
+import { vpndetection } from 'vpndetection-express';
+
+const app = express();
+
+app.get('/visitor-check', vpndetection({ apiKey: process.env.VPNDETECTION_API_KEY }), (req, res) => {
+    const visitor = req.vpndetection?.result;
+    const hides = visitor && !visitor.isRelay && (visitor.isVpn || visitor.isTor);
+    res.json({ decision: hides ? 'ask' : 'allow' });
+});
+```
+
+Behind nginx or a load balancer, [tell Express which address is the visitor's](https://docs.vpndetection.io/get-started/visitor-address?utm_source=readme&utm_medium=referral&utm_campaign=sdk-web) first, or it asks about your own proxy.
+
+The page itself needs no library of ours:
+
+```js
+const { decision } = await (await fetch('/visitor-check')).json();
+document.querySelector('#email-code').hidden = decision !== 'ask';
+```
+
+Use that to show the right form, and check again in the handler that takes it. Anything that runs in the browser is the visitor's to change, a lookup made there included.
+
+## On an internal page
+
+Make a key for this page alone. In the console, leave only **IP lookup** ticked under its **Permissions**, and put your office's range in **Allowed source addresses**. Copied and used from anywhere else, such a key is answered `403`.
+
+A bundler can put the key in at build time. Vite passes on only the variables whose names start with `VITE_`, which is why the samples below read `VITE_VPNDETECTION_API_KEY`. A page without a build step takes the library from jsDelivr:
 
 ```html
 <script type="module">
     import { VPNDetection } from 'https://cdn.jsdelivr.net/npm/vpndetection-web@2/+esm';
 
-    // A page has no environment, so the key sits in its source: see above.
     const client = new VPNDetection({ apiKey: 'your-api-key' });
-
-    const me = await client.myIp();
-    console.log(me.isVpn);
+    const result = await client.lookup('146.70.236.144');
+    document.body.append(result.isVpn ? 'On a VPN' : 'Not on a VPN');
 </script>
 ```
 
-It runs in Chrome and Edge 109, Firefox 115 ESR and Safari 16.4 or newer. TypeScript types are included.
+If the page has a Content-Security-Policy, add `https://api.vpndetection.io` to its `connect-src`, and the CDN to its `script-src`.
 
-## Usage
+## Keep answers when the page reloads
 
-**Start with a free API key**, no card needed: create one in the [console](https://app.vpndetection.io/?utm_source=readme&utm_medium=referral&utm_campaign=sdk-web) and pass it in. A free key returns the core fields on its organization's quota: `ip`, `is_vpn`, Tor and relay detection, `is_anycast`, `hostname` (the reverse DNS name), and country-level `location` and `asn` with the AS's country and RPKI status. Past the quota, each lookup raises `quota_exceeded` until the quota resets. A paid plan answers more fields, at the volume you need ([pricing](https://vpndetection.io/pricing?utm_source=readme&utm_medium=referral&utm_campaign=sdk-web)). A browser has no `process.env`: `import.meta.env.VPNDETECTION_API_KEY` stands for the key your bundler injects at build time (Vite exposes only variables whose names start with its `envPrefix`), and an extension reads its key from its own storage. In a page the address calling is the visitor's, so `myIp` tells you about the visitor:
-
-```js
-import { VPNDetection, VPNDetectionError } from 'vpndetection-web';
-
-const client = new VPNDetection({ apiKey: import.meta.env.VPNDETECTION_API_KEY });
-
-const me = await client.myIp();
-console.log(me.isVpn);       // is this visitor on a VPN?
-
-try {
-    const result = await client.lookup('45.83.91.1');
-    console.log(result.isVpn);              // true
-    console.log(result.location?.country);  // the ISO 3166 country code
-    console.log(result.asn?.name);          // who runs the announcing network
-} catch (err) {
-    if (err instanceof VPNDetectionError && err.kind === 'quota_exceeded') {
-        // The organization's quota is spent: lookups fail until it resets.
-        console.log(err.message);
-    } else {
-        throw err;
-    }
-}
-```
-
-### On a paid plan
-
-Where the key stays private (see above), a paid plan answers more fields, each plan its own set ([pricing](https://vpndetection.io/pricing?utm_source=readme&utm_medium=referral&utm_campaign=sdk-web)): `is_hosting`, `is_cdn`, `is_bot` and the five proxy flags as well, ISP proxies (`is_ispproxy`, with its `ispproxy` detail) among them, the carrier and satellite flags, the five service flags (SSH, SMTP, web, DNS resolver and BitTorrent), `bot` (whose bot it is and whether its operator vouches for the address), `user_agent` (whether a user agent you send is borne out by the address: see below), city-level `location`, the AS's `type`, the `company` and the `abuse` contact, and the provider (its ID and its name), confidence and last-seen detail behind each flag. A field your plan does not answer is absent from the answer. A lookup raises `quota_exceeded` once a key's organization has spent its quota, or a paid key has reached its overage cap (see Errors):
-
-```js
-const client = new VPNDetection({ apiKey: import.meta.env.VPNDETECTION_API_KEY });
-
-const result = await client.lookup('45.83.91.1');
-console.log(result.isVpn);              // true
-console.log(result.isHosting);          // on a plan that answers it
-console.log(result.vpn?.provider);      // on a plan that answers it
-```
-
-An extension can sign its user in rather than ask them to paste a key: see Sign in with OAuth below.
-
-### Your own address
-
-```js
-const result = await client.myIp();
-console.log(result.ip);   // the address we saw this call come from: in a page, the visitor's
-```
-
-It is never cached, since which address the browser is calling from is the question, and a laptop moves between networks.
-
-### A visitor's user agent
-
-Pass the `User-Agent` of the client you are deciding on, and on a plan that answers it, the answer's `userAgent` names the agent it claims to be and whether this address bears that out: `verified` when the agent's operator vouches for the address, `spoofed` when it does not, `unverifiable` for a bot nothing can confirm, `not_bot` for a browser, an app or a script. Check for the values you know: one the API adds later comes back as the string it served.
-
-```js
-const result = await client.lookup('66.249.66.1', {
-    userAgent: 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
-});
-console.log(result.userAgent);   // { agent: 'Googlebot', kind: 'bot', verdict: 'verified' }
-
-const mine = await client.myIp({ userAgent: navigator.userAgent });
-
-const results = await client.lookupBatch(['66.249.66.1', '45.83.91.1'], {
-    userAgents: { '66.249.66.1': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' },
-});
-```
-
-`userAgents` is keyed by each address as you pass it in the list, as an object or a `Map`. Two spellings of one address are sent as one, with one user agent: the last you give. An empty user agent sends none, a long one is sent whole, one holding a lone UTF-16 surrogate is a `bad_request`, and the agent is never kept. An answer to a user agent is cached apart from the address's plain answer and from another agent's. A private or reserved address is still answered locally and carries no `userAgent`; neither does an answer from a free key.
-
-### Your plan and usage
-
-```js
-const ent = await client.myEntitlement();
-console.log(ent.plan.name);         // the plan's name, what to show
-console.log(ent.plan.key);          // the plan's key, what to compare against
-console.log(ent.usage.requests);    // 580
-console.log(ent.usage.window_end);  // when the quota resets
-```
-
-Usage counts against your organization's quota, from `window_start` to `window_end`: the same number a lookup is gated on. `hard_limit` is where answers stop (on the free plan, the quota); null means never, the normal state of a paid plan with no overage cap, which is not the same as zero. It needs a key, so it belongs where a key does.
-
-Show `plan.name` and compare against `plan.key`: a plan's name can change, and its key never does. A `tier` the API adds later comes back as the string it served, so check for the values you know rather than assuming the list is complete.
-
-### Batch lookup
-
-Look up as many addresses as you like in one call. Bogons and cached answers are handled locally, and the rest go to the batch endpoint in chunks of up to 1000, in parallel. The batch endpoint needs a paid plan:
-
-```js
-const results = await client.lookupBatch(['45.83.91.1', '8.8.8.8', '1.1.1.1']);
-
-for (const [ip, result] of results) {
-    if (result instanceof Error) {
-        console.log(`${ip}: ${result.message}`);
-        continue;
-    }
-    console.log(`${ip}: ${result.isVpn}`);
-}
-```
-
-Results are keyed by address, in the order you first listed each one, so duplicates in your list collapse into a single entry and one address failing never loses the rest: it carries its error as its value, with the status the API would have given that address on its own. An address the API answers with a `429` carries its own `quota_exceeded`, and the rest of the batch is answered. An answer whose `capReached` is true (none is today) is that address's `CappedAnswerError`, with the answer as its `result`.
-
-How many chunks are in flight at once, how many times a failed chunk is retried, and how long each request may take are configurable per call:
-
-```js
-const results = await client.lookupBatch(manyIps, { concurrency: 4, retries: 4, timeoutMs: 10_000 });
-```
-
-### Caching
-
-Answers are cached in memory by default, so repeat lookups of the same address are free, and lookups of one address made at the same moment share a single request:
-
-```js
-const client = new VPNDetection({ apiKey: import.meta.env.VPNDETECTION_API_KEY });
-
-const result = await client.lookup('45.83.91.1');
-console.log(result.isVpn);   // true, API request
-
-const result2 = await client.lookup('45.83.91.1');
-console.log(result2.isVpn);  // true, no API request, result was cached
-```
-
-You can change the default cache variables (max size, TTL, etc) on initialization, or even disable it. Each is a whole number from 1, and `max` is at most 16,777,216 (no more than 8,388,608 addresses are held, past which a full cache cannot reliably evict). Room for them is set aside when the client is built, so keep `max` near what you need:
-
-```js
-const client = new VPNDetection({
-    apiKey: import.meta.env.VPNDETECTION_API_KEY,
-    cache: { max: 50_000, ttlMs: 6 * 60 * 60 * 1000 },
-});
-const clientNoCache = new VPNDetection({ apiKey: import.meta.env.VPNDETECTION_API_KEY, cache: false });
-```
-
-An answer whose `capReached` is true (none is today) is cached for a minute at most, in memory and in a `store`, and each read of it raises `quota_exceeded` again.
-
-### Keeping answers across a reload
-
-The in-memory cache lasts as long as the client, so a page reload starts with an empty one, and so does an extension's service worker, which the browser stops once it sits idle. Give the cache a `store` and answers outlive the client: it is read when the in-memory cache misses, before the network, and written after each answer the API serves. In a page, `sessionStorage` keeps them for the tab:
+The client remembers an answer for an hour, but a reload starts a new client, and Chrome stops an extension's service worker once it's idle. Answers outlive both when the cache has a `store`. In a page, `sessionStorage` holds them for as long as the tab is open:
 
 ```js
 const store = {
@@ -181,10 +123,10 @@ const store = {
     },
 };
 
-const client = new VPNDetection({ apiKey: import.meta.env.VPNDETECTION_API_KEY, cache: { store: store } });
+const client = new VPNDetection({ apiKey: import.meta.env.VITE_VPNDETECTION_API_KEY, cache: { store: store } });
 ```
 
-In an extension's service worker, `chrome.storage.session` does the same. A store's methods may return promises, as these do:
+In an extension, use `chrome.storage.session`, whose methods return promises, and a store's may too:
 
 ```js
 const store = {
@@ -196,120 +138,121 @@ const store = {
         await chrome.storage.session.set({ [key]: { result: result, expires: Date.now() + ttlMs } });
     },
 };
-
-const client = new VPNDetection({ apiKey: import.meta.env.VPNDETECTION_API_KEY, cache: { store: store } });
 ```
 
-`set` is told how long the answer stays fresh, and dropping it after that is the store's job. Each `key` carries a hash of the client's API key and base URL beside the address, and the user agent sent with it, if any, so clients holding different keys can share one store without reading each other's answers. Bogons, errors, `myIp` and `myEntitlement` are never stored, and a store that fails costs a request, never an answer: a `get` that throws reads as a miss, and a `set` that throws is ignored.
+`ttlMs` says how long the answer is good for, and dropping it after that is the store's work. The `key` holds a hash of your API key, never the key. A store that throws costs you a request and nothing else. `myIp()` is never kept anywhere, since a laptop changes networks and the question is which one it's on now. So the popup above uses one lookup each time it opens.
 
-### Private and reserved addresses
+## When there is no answer
 
-Private, loopback, link-local, documentation and multicast addresses (and their IPv6 equivalents, including the 6to4 and Teredo ranges) can never be VPN or proxy infrastructure. The library answers them locally, so they cost no request and no quota. An IPv6 address with a zone, such as `fe80::1%eth0`, is judged without it:
+Every failure is a `VPNDetectionError`, and its `kind` tells you whose problem it is:
 
-```js
-const result = await client.lookup('192.168.1.1');
-result.isBogon;   // true, this answer was computed rather than served
-result.isVpn;     // false
-```
+| `err.kind` | In a browser it means | Do |
+| --- | --- | --- |
+| `network` | offline, too slow, stopped by an ad blocker, or refused by the page's own Content-Security-Policy. The browser won't say which | carry on without an answer; look in the developer tools |
+| `quota_exceeded` | the organization's quota is used, or its overage cap | don't ask again [until it resets](https://docs.vpndetection.io/api/rate-limits?utm_source=readme&utm_medium=referral&utm_campaign=sdk-web#past-your-quota) |
+| `rate_limited` | too many requests at once; the client has already waited and tried again | ask less often |
+| `unauthorized` | the key was mistyped, or it has been revoked or has expired | ask the person for a new one |
+| `forbidden` | the key may not look up, or not from this address | change it in the console |
+| `bad_request` | not an IP address, or a batch on a key without a paid plan | fix the call |
+| `server_error` | our side | carry on without an answer |
 
-The check is available on the client, which is handy when your inputs are addresses anyway:
+`err.retryable` is `true` for the kinds that may pass by themselves. A `CappedAnswerError` is a `quota_exceeded` too, for an answer cut short, which the API doesn't send today.
 
-```js
-client.isBogon('10.0.0.1');    // true
-client.isBogon('8.8.8.8');     // false
-```
+## Check a pasted list
 
-It is also importable on its own, if you want it without a client:
-
-```js
-import { isBogon } from 'vpndetection-web';
-
-isBogon('10.0.0.1');    // true
-```
-
-### Errors
-
-Failures throw a `VPNDetectionError` carrying a `kind` and a `retryable` flag:
+An abuse report rarely names one address. `lookupBatch` takes any number and answers with a `Map`, where an address that failed holds its error and spoils nothing for the rest. It needs a paid plan ([pricing](https://vpndetection.io/pricing?utm_source=readme&utm_medium=referral&utm_campaign=sdk-web)):
 
 ```js
 import { VPNDetectionError } from 'vpndetection-web';
 
-try {
-    await client.lookup('1.1.1.1');
-} catch (err) {
-    if (err instanceof VPNDetectionError) {
-        console.error(err.kind, err.retryable);
+function behind(result) {
+    if (result instanceof VPNDetectionError) {
+        return result.message;
     }
+    if (result.isRelay) {
+        return 'a relay';
+    }
+    return result.isTor ? 'Tor' : result.isVpn ? 'a VPN' : 'no VPN, Tor or relay';
+}
+
+const pasted = document.querySelector('textarea').value;
+for (const [ip, result] of await client.lookupBatch(pasted.split(/\s+/).filter(Boolean))) {
+    const row = document.querySelector('tbody').insertRow();
+    row.insertCell().textContent = ip;
+    row.insertCell().textContent = behind(result);
 }
 ```
 
-`kind` is one of `bad_request`, `unauthorized`, `forbidden`, `rate_limited`, `quota_exceeded`, `server_error` or `network`. An address holding a lone UTF-16 surrogate is a `bad_request` and is never sent: in a batch, that address's alone.
+## A log line that says Bingbot
 
-Note that `rate_limited` and `quota_exceeded` both arrive as HTTP 429 and are not the same thing. A rate limit is when the API faces extreme traffic bursts and so retrying later works; but a spent quota lasts until the quota resets (or, for a paid key's overage cap, until it is raised). The library retries rate limits for you, but not if your quota is spent: a `429` without `Retry-After` is sent once and arrives as `quota_exceeded` with the API's own message.
-
-The API answers a spent quota with a `429`, raised as `quota_exceeded`. An answer whose `capReached` is true (none is today) raises a `CappedAnswerError`, a `VPNDetectionError` with status 200 and `retryable` false, so an integration never runs on without the fields it was built on. It is never retried and carries the answer as `result`, a `Result`, so a catch still has it:
+Pass the user agent from that line together with its address. On a paid plan that answers it, `userAgent.verdict` is `verified`, `spoofed`, `unverifiable` or `not_bot`:
 
 ```js
-import { CappedAnswerError } from 'vpndetection-web';
-
-try {
-    await client.lookup('45.83.91.1');
-} catch (err) {
-    if (err instanceof CappedAnswerError) {
-        console.log(err.result.capReached);     // true
-        console.log(err.result.location?.country);
-    }
-}
+const agent = 'Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)';
+const { userAgent } = await client.lookup('157.55.39.1', { userAgent: agent });
+console.log(userAgent); // { agent: 'bingbot', kind: 'bot', verdict: 'verified' }
 ```
 
-`myIp` raises it the same way, and so does each read of a cached answer. In a batch the address's value is the error, and the rest of the batch is answered. No option turns it off, and a private address, answered locally, never raises it.
+What to do with each is in the [guide to real crawlers](https://docs.vpndetection.io/guides/verify-crawlers?utm_source=readme&utm_medium=referral&utm_campaign=sdk-web). In a batch, `userAgents` holds an agent for each address.
 
-A request the browser never got an answer to is a retryable `network` error carrying what the browser said: offline, blocked by an extension, or refused by the page's Content-Security-Policy.
+## What the client does for you
 
-### Timeouts
+| | Default | Change it with |
+| --- | --- | --- |
+| Remembers answers | 10,000 addresses, an hour each | `cache: { max, ttlMs }`, or `cache: false` |
+| Sends one request when several parts of a page ask about an address together | always | |
+| Answers private addresses itself, with no request | always | `client.isBogon(ip)` asks the same, and so does the exported `isBogon` |
+| Tries again after a rate limit or a failure | twice | `retries` |
+| Abandons an attempt that hangs | after 30 seconds | `timeoutMs`; a person looking at a popup won't wait that long |
+| Sends a long list in parts of 1,000 | 8 at once | `concurrency` |
 
-A request that hasn't finished after 30 seconds is abandoned and surfaces as a retryable `network` error. The limit applies to each attempt, so a call that gets retried can take longer in total. Set it for the client, or for a single lookup:
+`retries` and `timeoutMs` also go in the options of a single call, and `concurrency` in a batch's.
+
+## What the key has left
 
 ```js
-const client = new VPNDetection({ apiKey: import.meta.env.VPNDETECTION_API_KEY, timeoutMs: 10_000 });
-
-const result = await client.lookup('45.83.91.1', { timeoutMs: 2000 });
+const { plan, usage } = await client.myEntitlement();
+const resets = new Date(usage.window_end).toLocaleDateString();
+document.querySelector('#usage').textContent = `${plan.name}: ${usage.requests} of ${usage.quota} lookups, resets ${resets}`;
 ```
+
+Compare `plan.key` in code and keep `plan.name` for people, since we may rename a plan. `usage.hard_limit` is where the answers stop, and `null` means that they don't.
+
+## For apps that sign people in
 
 ### Sign in with OAuth (authorization code)
 
-An app or an extension that can take a browser redirect signs the person in there, with a PKCE pair made for that one sign-in. None of the sign-in requests carries the client's API key:
+A web app can send a person to VPNDetection to approve it, and get a token back. An app that isn't ours is given leave to use one of the person's keys and never sees the key, so the token works with our [MCP server](https://docs.vpndetection.io/integrations/mcp?utm_source=readme&utm_medium=referral&utm_campaign=sdk-web) and not with the lookups above. For those, an extension still asks for a key.
 
 ```js
-const client = new VPNDetection({ apiKey: import.meta.env.VPNDETECTION_API_KEY });
-const redirectUri = 'https://your-app.example/callback';
-const pkce = await client.oauth.createPkce();
-
-const url = client.oauth.authorizationUrl('your-client-id', redirectUri, pkce.challenge, {
-    scope: 'apikeys.use', state: 'your-state',
-});
-// Send the browser to url. Its redirect to redirectUri carries code and state.
-const token = await client.oauth.exchangeAuthorizationCode('your-client-id', code, pkce.verifier, redirectUri);
+const clientId = 'https://app.example.com/oauth-client.json';
+const redirectUri = 'https://app.example.com/callback';
+const { verifier, challenge } = await client.oauth.createPkce();
+const state = crypto.randomUUID();
+sessionStorage.setItem('sign-in', JSON.stringify({ verifier, state }));
+location.assign(client.oauth.authorizationUrl(clientId, redirectUri, challenge, { scope: 'apikeys.use', state: state }));
 ```
 
-Check that `state` came back as you sent it before you exchange `code`, which works once. The client ID can also be the https URL of a client metadata document your app serves, and such an app is never handed a key, so `token.apikey` stays absent.
-
-`createPkce` and `pkceChallenge` return promises, as Web Crypto does, and need a secure context: a page served over https or from localhost, or an extension. `exchangeRefreshToken` trades the refresh token for a new pair, and `revoke` with it signs the person out. Any app can sign people in this way without asking us first: its client ID is the https URL of a client metadata document it serves.
-
-### Browser support
-
-The library is ES2022 and needs only what a browser has, `fetch` and, for PKCE, Web Crypto, so it runs in Chrome and Edge 109, Firefox 115 ESR and Safari 16.4 or newer: in a page, a web worker, or an extension's service worker. Every endpoint it calls answers CORS for any origin, so a page needs nothing from your server. A page whose Content-Security-Policy restricts `connect-src` must allow `https://api.vpndetection.io`. For Node.js, use [vpndetection](https://www.npmjs.com/package/vpndetection) instead.
-
-### Absent is not false
-
-A free key's answers leave out `isHosting`, `isCdn`, `isBot`, the five proxy flags (`isIspproxy` among them), the carrier, satellite and service flags, `bot`, `company` and `abuse`, and of the detail behind each flag they carry only Tor's and relay's; they leave out the AS's `type` too. A field your key's plan does not include is `undefined`, which means "not in your plan" rather than "checked, and no". `capReached` is `false` on every answer today. An answer whose `capReached` is true would also leave out `isVpn`, and would raise `quota_exceeded`, so in the error's `result` `isVpn` and `asn.type` are `undefined`, never `false` or an empty string: `result.raw` shows they were not served.
+Back on `redirectUri`, compare the `state` and trade the code, which works once:
 
 ```js
-result.isHosting ?? false        // when you only want the flag
-result.isHosting === undefined   // on a free key: not in your plan
-result.isVpn === undefined       // only in a capped answer, which raises: read it from err.result
-result.asn?.type === undefined   // a free key's answers leave out the AS's type
+const { verifier, state } = JSON.parse(sessionStorage.getItem('sign-in'));
+const query = new URLSearchParams(location.search);
+if (query.get('state') !== state) {
+    throw new Error('This sign-in was not started here');
+}
+const token = await client.oauth.exchangeAuthorizationCode(clientId, query.get('code'), verifier, redirectUri);
 ```
+
+`clientId` is a file you serve over `https`, on the same origin as `redirectUri`, that [describes your app](https://docs.vpndetection.io/api/auth?utm_source=readme&utm_medium=referral&utm_campaign=sdk-web#oauth-tokens). It is JSON with a `client_id` (the file's own address), a `client_name` for the person to read and a list of `redirect_uris`, and there is nothing to apply for. `exchangeRefreshToken` renews the token and spends the old one, and `revoke` signs the person out. `createPkce` needs a page on `https` or `localhost`, or an extension.
+
+## Which browsers
+
+Chrome and Edge from 109, Firefox from 115 ESR and Safari from 16.4. It runs in a page, in a web worker and in an extension's service worker, and TypeScript types come with the package. In Node.js use [`vpndetection`](https://www.npmjs.com/package/vpndetection), which also downloads the databases.
+
+## `undefined` is not `false`
+
+`false` means that we checked and it isn't so, while `undefined` means that your key's plan doesn't cover the field. A free key knows VPNs, Tor and relays, so there `!result.isHosting` is true for every server and `!result.isResproxy` for every residential proxy. [Plans and fields](https://docs.vpndetection.io/get-started/plans-and-fields?utm_source=readme&utm_medium=referral&utm_campaign=sdk-web#a-missing-field-is-not-false) has the list.
 
 ## Other Libraries
 
