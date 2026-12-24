@@ -52,11 +52,12 @@ export interface OauthMetadata {
 /**
  * What a completed sign-in or a refresh hands back.
  *
- * `apikey_id` is set when the person picked one of their API keys and may still
- * read it back. `apikey`, the key itself, also needs a sign-in rather than a
- * refresh and a key whose secret can be shown again, so `apikey_id` without
- * `apikey` is normal. An app signing in with a client metadata document is never
- * handed a key. An empty `scope` is present.
+ * Only a client we registered ourselves is handed `apikey_id` or `apikey`, never
+ * an app signing in with a client metadata document or one that registered
+ * itself. `apikey_id` is set when the person picked one of their API keys and may
+ * still read it back. `apikey`, the key itself, also needs a sign-in rather than
+ * a refresh and a key whose secret can be shown again, so `apikey_id` without
+ * `apikey` is normal. An empty `scope` is present.
  */
 export interface TokenResponse {
     access_token: string;
@@ -74,8 +75,9 @@ export interface TokenResponse {
  * and PKCE, so an app or an extension can act for them. Reached through
  * `client.oauth`.
  *
- * Every call takes a client ID, the https URL of a client metadata document the
- * app serves, which any app can use without asking us first. None of these
+ * Every call takes a client ID: the https URL of a client metadata document the
+ * app serves, which any app can use without asking us first, or the ID that
+ * registering at the server's `registration_endpoint` returns. None of these
  * requests carries the client's API key, and none needs one.
  */
 export class OauthApi {

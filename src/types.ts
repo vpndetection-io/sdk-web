@@ -15,8 +15,8 @@ export type {
 // spec drops either member, and the suite fails once it stops requiring them.
 
 /**
- * The attribution of an address to a provider. Every key is present when the object is
- * populated, bar `method`, which no answer carries any more and this type no longer names.
+ * Which VPN an address belongs to. A populated object has every key your plan answers, even one
+ * with nothing in it. `method`, which no answer carries, is not named here.
  */
 export type VpnDetail = Omit<WireVpnDetail, 'method'>;
 
@@ -48,7 +48,8 @@ export type LookupResponse = Omit<WireLookupResponse, 'asn'> & { asn?: Asn };
  * `quota_exceeded`, and that error's `result` is the answer.
  *
  * A detail object that is present but empty (`{}`, and `web`'s `[]`) means the
- * flag above it is false. A populated one always carries every one of its keys.
+ * flag above it is false. A populated one carries every key your plan answers,
+ * even one with nothing in it.
  */
 export interface Result {
     /** The address that was looked up, normalized. */
@@ -73,9 +74,9 @@ export interface Result {
     isDcproxy?: boolean;
     isMobproxy?: boolean;
     /**
-     * Whether the address is one an ISP proxy service sells or runs on: a proxy server in a datacenter, on
-     * address space an internet service provider registers or announces, listed in the last 90 days. On a paid
-     * plan: absent on a free key. `ispproxy` says whose and how sure.
+     * Whether an ISP proxy service sold the address, or ran on it, in the last 90 days: a server in a
+     * datacenter, on addresses that an internet provider registers or announces. On a paid plan: absent on a
+     * free key. `ispproxy` says whose and how sure.
      */
     isIspproxy?: boolean;
     isPubproxy?: boolean;
@@ -89,8 +90,8 @@ export interface Result {
     isDnsResolver?: boolean;
     isBittorrent?: boolean;
     /**
-     * Whether an automated client uses the address, such as a search engine's or an AI company's
-     * crawler, an uptime monitor or a webhook sender. On a paid plan: absent on a free key.
+     * Whether an automated client works from the address: a search engine's crawler, an AI company's,
+     * an uptime monitor, an internet scanner or a webhook sender. On a paid plan: absent on a free key.
      * `bot` says whose.
      */
     isBot?: boolean;
@@ -112,11 +113,10 @@ export interface Result {
     mobproxy?: ProxyDetail;
     /**
      * Detail for `isIspproxy`: `{}` when it is false, and every key when it is true. `provider` is the
-     * proxy network's ID, an empty string where unattributed, and the likely one below `high` confidence.
-     * `confidence` is how sure we are that the address is an ISP proxy: `high` where we're sure, `medium`
-     * where it likely is, and `low` where it may be, on evidence too weak to block it on alone; a value the
-     * API adds comes back as served. Not a `ProxyDetail`: it has no `hits`, `hits_days_pct` or
-     * `providers_num`.
+     * proxy service's ID: our best guess below `high` confidence, and empty when we have none.
+     * `confidence` is how sure we are that this is an ISP proxy: `high` is sure, `medium` is likely, and
+     * `low` is a maybe, too weak to refuse anybody on by itself; a value the API adds comes back as
+     * served. Not a `ProxyDetail`: it has no `hits`, `hits_days_pct` or `providers_num`.
      */
     ispproxy?: IspproxyDetail;
     pubproxy?: PubproxyDetail;
@@ -129,14 +129,14 @@ export interface Result {
     dnsResolver?: DnsResolverDetail;
     bittorrent?: BitTorrentDetail;
     /**
-     * Whose bot uses the address, what it does and whether its operator vouches for the address.
+     * Whose bot works from the address, what it does and whether it is what it says.
      * On a paid plan. `agents` and `categories` keep the API's order.
      */
     bot?: BotDetail;
     /**
      * The agent the lookup's `userAgent` names, and whether this address bears it out: `verified`,
-     * `spoofed`, `unverifiable` or `not_bot`. Only when the lookup sent a user agent, with every
-     * field; never on a bogon, which is answered locally.
+     * `spoofed`, `unverifiable` or `not_bot`. Only when the lookup sent a user agent and your plan
+     * answers it; never on a bogon, which is answered locally.
      */
     userAgent?: UserAgentVerdict;
 
@@ -151,11 +151,11 @@ export interface Result {
      * `rpki_status` are on every plan too; `type` is a paid plan's, absent on a free key.
      */
     asn?: Asn;
-    /** The organization the address is assigned to. */
+    /** The organization using the address, often a customer of the network in `asn`. */
     company?: Company;
     /**
-     * The name the address's reverse DNS (PTR) record points to, empty when it has none. Every
-     * plan includes this.
+     * The name reverse DNS (PTR) gives the address, empty when we know of none. Whoever runs the
+     * network can put anything there, so take it as a hint. Every plan includes this.
      */
     hostname?: string;
     /** Where to report abuse from the address. */
