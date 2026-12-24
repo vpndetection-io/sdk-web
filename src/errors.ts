@@ -179,11 +179,11 @@ function messageOf(body: unknown): string | undefined {
         return undefined;
     }
     const b = body as Record<string, unknown>;
-    if (typeof b.error === 'string') {
-        return b.error;
-    }
-    if (typeof b.rc === 'string') {
-        return b.rc;
+    // An empty string says nothing, so it never hides the reason beside it or blanks a message.
+    for (const message of [b.error, b.rc]) {
+        if (typeof message === 'string' && message !== '') {
+            return message;
+        }
     }
     return undefined;
 }
