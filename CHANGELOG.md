@@ -2,6 +2,14 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.1.3 - 2026-12-24
+
+### Fixes
+
+- Spec 2026.12.23: the field descriptions rewritten ([`1eadadc`](https://github.com/vpndetection-io/sdk-web/commit/1eadadca400ed5a9031530108635b651ce94b054))
+- Read the reason beside an empty error ([`047d895`](https://github.com/vpndetection-io/sdk-web/commit/047d895b07a814ce25756a75d8cb716ff9e2003c))
+- Read only a well-formed address, not hex, an exponent or a stray colon ([`cb57be4`](https://github.com/vpndetection-io/sdk-web/commit/cb57be43ada109a54c8bc02aca08fec110a59741))
+
 ## 2.1.2 - 2026-12-23
 
 ### Fixes
