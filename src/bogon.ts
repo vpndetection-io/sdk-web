@@ -206,14 +206,17 @@ function v4ToInt(ip: string): number | null {
     }
     let n = 0;
     for (const part of p) {
-        const b = Number(part);
-        if (!Number.isInteger(b) || b < 0 || b > 255 || part === '') {
+        // By pattern, not `Number`, which also reads hex, an exponent and blanks around digits.
+        if (!OCTET.test(part) || Number(part) > 255) {
             return null;
         }
-        n = ((n << 8) | b) >>> 0;
+        n = ((n << 8) | Number(part)) >>> 0;
     }
     return n;
 }
+
+// Decimal with no leading zero, which some systems read as octal.
+const OCTET = /^(?:0|[1-9][0-9]{0,2})$/;
 
 // The longest text an IPv6 address takes: six groups of four and a dotted tail.
 const MAX_V6_TEXT = 45;
@@ -244,10 +247,12 @@ function v6ToInt(ip: string): bigint | null {
             return null;
         }
     } else {
-        const head = a.slice(0, dbl).split(':').filter((g) => g !== '');
-        const tail = a.slice(dbl + 2).split(':').filter((g) => g !== '');
+        // An empty group is read only as the `::` itself, so a colon left over at either end, or a
+        // second `::`, leaves an empty group that fails below. The `::` stands for one group or more.
+        const head = groupsOf(a.slice(0, dbl));
+        const tail = groupsOf(a.slice(dbl + 2));
         const fill = 8 - head.length - tail.length;
-        if (fill < 0) {
+        if (fill < 1) {
             return null;
         }
         groups = [...head, ...Array(fill).fill('0'), ...tail];
@@ -260,4 +265,8 @@ function v6ToInt(ip: string): bigint | null {
         n = (n << 16n) | BigInt(parseInt(g, 16));
     }
     return n;
+}
+
+function groupsOf(text: string): string[] {
+    return text === '' ? [] : text.split(':');
 }

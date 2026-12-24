@@ -141,3 +141,22 @@ test('an address of thousands of characters is judged at once', async () => {
     await client.lookupBatch(long);
     assert.ok(Date.now() - started < 1000, `${Date.now() - started} ms`);
 });
+
+// Text a lenient parser takes for an address. Through 2.1.2 some was answered as a private address,
+// with nothing sent. It is the API's to refuse.
+test('text that is no address is no bogon, and its lookup is left to the API', async () => {
+    const o = origin();
+    const client = new VPNDetection({ fetch: o.fetch });
+    const texts = [
+        '0x0a.0.0.1', '1e1.0.0.1', ' 10.0.0.1', '10.0.0.1\n', '10.0.0.01', '010.0.0.1', '::1:', ':1::2', '1:::2',
+        '1:2:3:4::5:6:7:8', '::ffff:0x0a.0.0.1', '10.1', '9009',
+    ];
+    for (const ip of texts) {
+        assert.equal(isBogon(ip), false, JSON.stringify(ip));
+        assert.notEqual((await client.lookup(ip)).isBogon, true, JSON.stringify(ip));
+    }
+    assert.equal(o.seen.length, texts.length);
+    for (const ip of ['::', '::1', 'fe80::', '::ffff:10.0.0.1', '0:0:0:0:0:0:0:1', '10.0.0.1']) {
+        assert.equal(isBogon(ip), true, ip);
+    }
+});
