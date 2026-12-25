@@ -30,8 +30,8 @@ export const ENTITLEMENT_USAGE_MEMBERS = ['requests', 'quota', 'window_start', '
 export const USER_AGENT_MEMBERS = ['agent', 'kind', 'verdict'] as const;
 
 // Every member's type, nullable and optional ones included: one the spec requires
-// and never sends as null may not be null, and any other is null, absent or of its
-// type. A `date` or `date-time` is RFC 3339's, on a day that exists. The tests hold
+// and never sends as null may not be null, nor may a detail object or a list, and
+// any other is null, absent or of its type. A `date` or `date-time` is RFC 3339's, on a day that exists. The tests hold
 // each table to its generated type, and the date kinds to the spec's `format`.
 type Kind = 'string' | 'integer' | 'number' | 'boolean' | 'object' | 'array' | 'date' | 'date-time';
 
@@ -185,7 +185,8 @@ function typed(
             return !required.includes(member);
         }
         if (v === null) {
-            return !required.includes(member) && !notNull.includes(member);
+            // A null object or list would be handed on as one, and throw where it is read.
+            return !required.includes(member) && !notNull.includes(member) && kind !== 'object' && kind !== 'array';
         }
         return isKind(v, kind);
     });
