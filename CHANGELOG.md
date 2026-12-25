@@ -2,6 +2,14 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.2.0 - 2026-12-25
+
+### Fixes
+
+- Refuse to look up text that is no IP address ([`5d6f87c`](https://github.com/vpndetection-io/sdk-web/commit/5d6f87c50057a9661c0226f7d69b8bdf63a0044e))
+- Refuse a userAgents key that cannot be read, not a TypeError ([`8cd7283`](https://github.com/vpndetection-io/sdk-web/commit/8cd7283f0ab2fa1834cf94eecb23c2b602832c94))
+- Refuse an answer that sends a detail object or a list as null ([`8886e34`](https://github.com/vpndetection-io/sdk-web/commit/8886e343da6da70a2af6fb951001c1d4b9b0b101))
+
 ## 2.1.3 - 2026-12-24
 
 ### Fixes
