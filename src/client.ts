@@ -638,10 +638,20 @@ function checkUserAgents(userAgents: unknown): Map<string, string> {
     for (const [ip, agent] of entries) {
         const checked = checkUserAgent(agent);
         if (checked !== undefined) {
-            agents.set(wireAddress(String(ip)), checked);
+            agents.set(wireAddress(keyText(ip)), checked);
         }
     }
     return agents;
+}
+
+// A Map's key may be anything, and `String` throws a bare TypeError for one it cannot read, such as an
+// object with no prototype.
+function keyText(key: unknown): string {
+    try {
+        return String(key);
+    } catch {
+        throw new VPNDetectionError('bad_request', 'userAgents must be keyed by address strings');
+    }
 }
 
 // An answer to an address with an agent carries that agent's verdict, so it is

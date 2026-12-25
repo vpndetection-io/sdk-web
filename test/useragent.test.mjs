@@ -225,6 +225,8 @@ test('a user agent that is no string, or agents that are no map, are refused bef
         () => client.lookup(IP, { userAgent: 5 }), () => client.myIp({ userAgent: {} }),
         () => client.lookupBatch([IP], { userAgents: 'Googlebot' }),
         () => client.lookupBatch([IP], { userAgents: { [IP]: 5 } }),
+        // `String` cannot read a key with no prototype, and threw a bare TypeError.
+        () => client.lookupBatch([IP], { userAgents: new Map([[Object.create(null), 'curl/8']]) }),
     ]) {
         await assert.rejects(call, (err) => err.kind === 'bad_request');
     }
