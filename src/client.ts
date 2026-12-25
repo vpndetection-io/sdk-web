@@ -223,7 +223,8 @@ export class VPNDetection {
      *
      * An `ip` that is not a string, holds a lone surrogate or is no IPv4 or IPv6 address (`myip`, a
      * hostname, a CIDR block, an address with blanks around it) is refused as `bad_request` before any
-     * request. An IPv6 address with a zone is read without it.
+     * request. A zone on an IPv6 address is not refused here: a public one is sent as passed, and the
+     * API refuses it.
      */
     async lookup(ip: string, options: LookupOptions = {}): Promise<Result> {
         checkAddress(ip);
