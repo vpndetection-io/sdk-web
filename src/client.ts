@@ -8,7 +8,7 @@ import type {
     BatchLookupRequest, BatchLookupResponse, Entitlement, LookupResponse,
 } from './generated/types.gen.js';
 
-import { bogonResult, canonical, isBogon, unmapped, wireAddress } from './bogon.js';
+import { bogonResult, canonical, isAddress, isBogon, unmapped, wireAddress } from './bogon.js';
 import { CappedAnswerError, errorFromEntry, VPNDetectionError } from './errors.js';
 import { OauthApi } from './oauth.js';
 import { isBatch, isBatchError, isEntitlement, isLookup } from './shapes.js';
@@ -221,8 +221,9 @@ export class VPNDetection {
      * retried, with the answer as the error's `result`. It is cached a minute at most and
      * raises on each read of it.
      *
-     * An `ip` that is not a string, or holds a lone surrogate, is refused as `bad_request` before any
-     * request.
+     * An `ip` that is not a string, holds a lone surrogate or is no IPv4 or IPv6 address (`myip`, a
+     * hostname, a CIDR block, an address with blanks around it) is refused as `bad_request` before any
+     * request. An IPv6 address with a zone is read without it.
      */
     async lookup(ip: string, options: LookupOptions = {}): Promise<Result> {
         checkAddress(ip);
@@ -236,6 +237,11 @@ export class VPNDetection {
         const carried = unmapped(ip);
         if (isBogon(carried)) {
             return bogonResult(carried);
+        }
+        // The address is a path of its own on the API, so a few words are other calls: `myip` answers
+        // for the caller. The API's own words, and never the caller's text, which a visitor may have written.
+        if (!isAddress(carried)) {
+            throw new VPNDetectionError('bad_request', 'not a valid IP address');
         }
         const addr = canonical(carried);
         // Raised here, past the cache and the retries: the answer is held and shared like any
@@ -341,7 +347,8 @@ export class VPNDetection {
      * `concurrency` below 1 is refused as `bad_request` before anything is sent,
      * and so is an `ips` that is a string or not iterable, or holds anything but
      * strings. An address holding a lone surrogate is that entry's `bad_request`,
-     * never sent.
+     * never sent; other text that is no address is sent, and the API's refusal of it
+     * is that entry's error.
      * An IPv4-mapped address is looked up as the IPv4 address it carries, and its
      * answer keyed as you passed it. So is an IPv6 address, looked up in its
      * canonical text (RFC 5952): several spellings of one address send it once,

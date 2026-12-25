@@ -4,6 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { isIP } from 'node:net';
 import { test } from 'node:test';
 
 import { VPNDetection, VPNDetectionError, isBogon } from '../dist/index.js';
@@ -128,6 +129,58 @@ test('a bogon is answered locally in the full max shape', async () => {
     assert.deepEqual(r.company, data.bogonResponse.company, 'company must carry every key, empty');
     assert.deepEqual(r.abuse, data.bogonResponse.abuse, 'abuse must carry every key, empty');
     assert.equal(stub.calls.length, 0, 'a bogon must not reach the network');
+});
+
+// The address is a path of its own on the API, so `myip` is another call. The origin answers whatever it
+// is asked, as the API answers `myip`, so a text that is sent reads as an answer.
+test('text that is no IP address is refused before anything is sent', async () => {
+    const { texts, expect } = data.notAddresses;
+    assert.ok(texts.length >= 20);
+    let requests = 0;
+    const answering = async () => {
+        requests += 1;
+        return Response.json({ ip: '8.8.8.8', is_vpn: false });
+    };
+    for (const cache of [undefined, false]) {
+        const client = new VPNDetection({ fetch: answering, cache: cache });
+        for (const text of texts) {
+            const named = `notAddresses/${JSON.stringify(text)}`;
+            await assert.rejects(() => client.lookup(text), (err) => {
+                assert.ok(err instanceof VPNDetectionError, `${named}: wrong error type: ${err}`);
+                assert.equal(err.kind, expect.kind, named);
+                assert.equal(err.retryable, expect.retryable, `${named}: retryable`);
+                assert.equal(err.status, undefined, `${named}: status`);
+                assert.ok(err.message.startsWith(expect.message), `${named}: ${err.message}`);
+                assert.ok(text.trim().length < 3 || !err.message.includes(text), `${named}: names the text`);
+                return true;
+            }, `${named}: answered, want ${expect.kind}`);
+        }
+    }
+    assert.equal(requests, expect.requests);
+});
+
+// Refusing a good address is far worse than sending a bad one, so every address the corpus holds that
+// Node reads as one is looked up, zoned or not.
+test('every address in the corpus is looked up, none refused', async () => {
+    const addresses = new Set([
+        ...data.isBogon.map((c) => c.ip),
+        ...data.ipv4Mapped.flatMap((c) => [c.ip, c.carries]),
+        ...data.ipv6Spellings.flatMap((g) => [...g.ips, g.carries]),
+        ...data.lookup.map((c) => c.body.ip),
+        ...data.batch.flatMap((c) => c.input ?? []),
+        '0000:0000:0000:0000:0000:ffff:255.255.255.255', '2606:4700:4700::1111%eth0', '::ffff:8.8.8.8%eth0',
+        '1:2:3:4:5:6:7::', '::2:3:4:5:6:7:8', '64:ff9b::8.8.8.8', '2606:4700:4700::ABCD', '255.255.255.254',
+    ]);
+    const client = new VPNDetection({ cache: false, fetch: async () => Response.json({ ip: '8.8.8.8' }) });
+    let read = 0;
+    for (const ip of addresses) {
+        // A zone is an IPv6 address's alone.
+        if (isIP(ip.replace(/^([^%]*:[^%]*)%.+$/, '$1')) !== 0) {
+            await client.lookup(ip);
+            read += 1;
+        }
+    }
+    assert.ok(read > 2000, `only ${read} addresses`);
 });
 
 // Every member a case's `expect` can name. A key outside this list fails the

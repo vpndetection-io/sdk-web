@@ -26,6 +26,15 @@ export function isBogon(ip: string): boolean {
 }
 
 /**
+ * Whether a string is an IPv4 or an IPv6 address, as `isBogon` reads one: an IPv6 address may carry a
+ * zone.
+ */
+export function isAddress(ip: string): boolean {
+    const addr = unzoned(ip);
+    return addr.includes(':') ? v6ToInt(addr) !== null : v4ToInt(addr) !== null;
+}
+
+/**
  * An IPv6 address without its zone, which names an interface of the machine that wrote it and is no
  * part of the address, and any other string as given. For judging alone: what is sent, cached and
  * answered keeps the zone. Done on the text, so nothing resolves the interface.
