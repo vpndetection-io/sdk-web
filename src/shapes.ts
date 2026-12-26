@@ -5,16 +5,11 @@
 import { hasMembers } from './transport.js';
 
 export const LOOKUP_MEMBERS = ['ip'] as const;
-// A member an answer may omit and may never send as null: the spec required `is_vpn` until 2026.11.28,
-// and an answer with `cap_reached` true has none.
-export const LOOKUP_NOT_NULL = ['is_vpn'] as const;
 export const LOCATION_MEMBERS = [
     'continent', 'continent_name', 'country', 'country_name', 'timezone', 'currency_code', 'currency_name',
     'currency_symbol', 'flag_emoji', 'flag_unicode',
 ] as const;
 export const ASN_MEMBERS = ['asn', 'name', 'domain', 'prefix', 'country', 'rpki_status'] as const;
-// A paid plan's member, which an answer may omit and may never send as null: the spec required it until 2026.11.26.
-export const ASN_NOT_NULL = ['type'] as const;
 export const COMPANY_MEMBERS = ['name', 'domain'] as const;
 export const ABUSE_CONTACT_MEMBERS = ['email'] as const;
 export const WEB_DETAIL_MEMBERS = [
@@ -175,7 +170,7 @@ function isDay(year: string, month: string, day: string): boolean {
         && date.getUTCDate() === Number(day);
 }
 
-// A member in `notNull` may be absent but never null, as one the spec once required.
+// A member in `notNull` may be absent but never null.
 function typed(
     value: unknown, required: readonly string[], types: Record<string, Kind>, notNull: readonly string[] = [],
 ): value is Record<string, unknown> {
@@ -192,6 +187,17 @@ function typed(
     });
 }
 
+// The spec makes no member of a lookup answer nullable, at any depth, so a member may be left out and is
+// never null.
+function neverNull(value: unknown, required: readonly string[], types: Record<string, Kind>): value is Record<string, unknown> {
+    return typed(value, required, types, Object.keys(types));
+}
+
+/** A member that is never null: absent, or valid. */
+function absentOr(value: unknown, valid: (value: unknown) => boolean): boolean {
+    return value === undefined || valid(value);
+}
+
 function every(value: unknown, valid: (entry: unknown) => boolean): boolean {
     return Array.isArray(value) && value.every(valid);
 }
@@ -206,7 +212,7 @@ function optional(value: unknown, valid: (value: unknown) => boolean): boolean {
 }
 
 function lists(value: unknown, member: string, valid: (entry: unknown) => boolean): boolean {
-    return optional((value as Record<string, unknown>)[member], (list) => every(list, valid));
+    return absentOr((value as Record<string, unknown>)[member], (list) => every(list, valid));
 }
 
 const DETAILS: [string, Record<string, Kind>][] = [
@@ -218,24 +224,22 @@ const DETAILS: [string, Record<string, Kind>][] = [
     ['bittorrent', BITTORRENT_DETAIL_TYPES], ['bot', BOT_DETAIL_TYPES],
 ];
 
-const SHARED: [string, readonly string[], Record<string, Kind>, readonly string[]][] = [
-    ['location', LOCATION_MEMBERS, LOCATION_TYPES, []],
-    ['asn', ASN_MEMBERS, ASN_TYPES, ASN_NOT_NULL],
-    ['company', COMPANY_MEMBERS, COMPANY_TYPES, []],
-    ['abuse', ABUSE_CONTACT_MEMBERS, ABUSE_CONTACT_TYPES, []],
-    ['user_agent', USER_AGENT_MEMBERS, USER_AGENT_TYPES, []],
+const SHARED: [string, readonly string[], Record<string, Kind>][] = [
+    ['location', LOCATION_MEMBERS, LOCATION_TYPES],
+    ['asn', ASN_MEMBERS, ASN_TYPES],
+    ['company', COMPANY_MEMBERS, COMPANY_TYPES],
+    ['abuse', ABUSE_CONTACT_MEMBERS, ABUSE_CONTACT_TYPES],
+    ['user_agent', USER_AGENT_MEMBERS, USER_AGENT_TYPES],
 ];
 
 export function isLookup(data: unknown): boolean {
-    return typed(data, LOOKUP_MEMBERS, LOOKUP_TYPES, LOOKUP_NOT_NULL)
-        && DETAILS.every(([member, types]) => optional(data[member], (detail) => typed(detail, [], types)))
-        && optional(data['pubproxy'], (pubproxy) => lists(pubproxy, 'protocols', isString))
-        && optional(data['bittorrent'], (bittorrent) => lists(bittorrent, 'clients', isString))
-        && optional(data['bot'], (bot) => lists(bot, 'agents', isString) && lists(bot, 'categories', isString))
-        && optional(data['web'], (web) => every(web, (row) => typed(row, WEB_DETAIL_MEMBERS, WEB_DETAIL_TYPES)))
-        && SHARED.every(([member, required, types, notNull]) => optional(
-            data[member], (o) => typed(o, required, types, notNull),
-        ));
+    return neverNull(data, LOOKUP_MEMBERS, LOOKUP_TYPES)
+        && DETAILS.every(([member, types]) => absentOr(data[member], (detail) => neverNull(detail, [], types)))
+        && absentOr(data['pubproxy'], (pubproxy) => lists(pubproxy, 'protocols', isString))
+        && absentOr(data['bittorrent'], (bittorrent) => lists(bittorrent, 'clients', isString))
+        && absentOr(data['bot'], (bot) => lists(bot, 'agents', isString) && lists(bot, 'categories', isString))
+        && absentOr(data['web'], (web) => every(web, (row) => neverNull(row, WEB_DETAIL_MEMBERS, WEB_DETAIL_TYPES)))
+        && SHARED.every(([member, required, types]) => absentOr(data[member], (o) => neverNull(o, required, types)));
 }
 
 /** Both maps present. An entry in either is judged on its own, as that address's answer. */

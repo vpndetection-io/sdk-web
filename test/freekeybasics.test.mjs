@@ -179,13 +179,14 @@ test('an answer without its ip is still a retried server_error', async () => {
 // The checked members are held to the spec: `ip` alone is required, and `is_vpn` may be absent, never null.
 const GENERATED = readFileSync(new URL('../src/generated/types.gen.ts', import.meta.url), 'utf8');
 
-test('is_vpn is an optional member of the generated type, and listed as never null', async () => {
+test('is_vpn is an optional member of the generated type, and served as null is no answer', async () => {
     const shapes = await import('../dist/shapes.js');
     const block = GENERATED.split('export type LookupResponse = {\n')[1]?.split('\n};')[0];
     assert.ok(block !== undefined, 'types.gen.ts has no LookupResponse');
     const optional = [...block.matchAll(/^ {4}(is_vpn)\?: (.*)$/gm)].filter((m) => !/\| null;$/.test(m[2])).map((m) => m[1]);
     assert.deepEqual(optional, ['is_vpn']);
-    assert.deepEqual([...shapes.LOOKUP_NOT_NULL], ['is_vpn']);
+    assert.equal(shapes.isLookup({ ip: IP }), true);
+    assert.equal(shapes.isLookup({ ip: IP, is_vpn: null }), false);
     assert.deepEqual([...shapes.LOOKUP_MEMBERS], ['ip']);
 });
 

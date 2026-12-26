@@ -120,13 +120,15 @@ test('an AS without any other member is still a retried server_error', async () 
 // The type is held to the spec, so an AS member it makes optional, or one it stops requiring, is seen.
 const GENERATED = readFileSync(new URL('../src/generated/types.gen.ts', import.meta.url), 'utf8');
 
-test('the AS type is an optional member of the generated type, and listed as never null', async () => {
+test('the AS type is an optional member of the generated type, and served as null is no answer', async () => {
     const shapes = await import('../dist/shapes.js');
     const block = GENERATED.split('export type Asn = {\n')[1]?.split('\n};')[0];
     assert.ok(block !== undefined, 'types.gen.ts has no Asn');
     const optional = [...block.matchAll(/^ {4}([a-z][a-z0-9_]*)\?: (.*)$/gm)]
         .filter((m) => !/\| null;$/.test(m[2])).map((m) => m[1]);
-    assert.deepEqual([...shapes.ASN_NOT_NULL].sort(), optional.sort());
+    assert.deepEqual(optional, ['type']);
+    assert.equal(shapes.isLookup({ ip: IP, asn: ASN }), true);
+    assert.equal(shapes.isLookup({ ip: IP, asn: { ...ASN, type: null } }), false);
 });
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));

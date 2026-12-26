@@ -245,6 +245,36 @@ test('a member of the wrong type is a retried server_error carrying its status',
     assert.equal(c.calls.length, 1);
 });
 
+// No member of a lookup answer may be null, so an optional text, flag or number that is null is no answer.
+test('a null anywhere in a lookup answer is a retried server_error', async () => {
+    const lookup = { ip: IP, is_vpn: true };
+    const cases = {
+        'a null hostname': { ...lookup, hostname: null },
+        'a null is_hosting': { ...lookup, is_hosting: null },
+        'a null vpn provider': { ...lookup, vpn: { provider: null } },
+        'a null dcproxy hits': { ...lookup, dcproxy: { hits: null } },
+        'a null hosting last_seen': { ...lookup, hosting: { last_seen: null } },
+        'a null bot verified': { ...lookup, bot: { verified: null } },
+        'a null company type': { ...lookup, company: { name: 'n', domain: 'd', type: null } },
+    };
+    const calls = [[(c) => c.lookup(IP), 'lookup'], [(c) => c.myIp(), 'myIp']];
+    // Concurrently, since each sits out the retries' backoff.
+    await Promise.all(calls.flatMap(([call, name]) => Object.entries(cases).map(async ([kind, answer]) => {
+        const c = rawClient(body(JSON.stringify(answer)));
+        await assert.rejects(() => call(c.client), (err) => {
+            assert.equal(err.kind, 'server_error', `${name} ${kind}: ${err.message}`);
+            assert.equal(err.status, 200, `${name} ${kind}`);
+            return true;
+        });
+        assert.equal(c.calls.length, 3, `${name} ${kind} is retried`);
+    })));
+    for (const [kind, answer] of Object.entries(cases)) {
+        const c = rawClient(body(JSON.stringify({ results: { [IP]: answer }, errors: {} })));
+        const out = await c.client.lookupBatch([IP]);
+        assert.equal(out.get(IP).kind, 'server_error', `batch ${kind}`);
+    }
+});
+
 // Every answer carries the AS's country and RPKI status, as the API documents, so
 // an AS without either, or with either null, is no answer: through 1.6.1 it came
 // back as served.
@@ -414,6 +444,16 @@ test('each checked member list is every required member of its generated type', 
     assert.deepEqual([...shapes.ABUSE_CONTACT_MEMBERS].sort(), required('AbuseContact'));
     assert.deepEqual([...shapes.WEB_DETAIL_MEMBERS].sort(), required('WebDetail'));
     assert.deepEqual([...shapes.USER_AGENT_MEMBERS].sort(), required('UserAgentVerdict'));
+    // A null is refused anywhere in a lookup answer, which holds only while no lookup schema has a nullable
+    // member.
+    const lookupSchemas = [
+        'LookupResponse', 'VpnDetail', 'ClassDetail', 'ProxyDetail', 'IspproxyDetail', 'PubproxyDetail', 'CarrierDetail',
+        'SatelliteDetail', 'SshDetail', 'SmtpDetail', 'WebDetail', 'DnsResolverDetail', 'BitTorrentDetail',
+        'BotDetail', 'UserAgentVerdict', 'Location', 'Asn', 'Company', 'AbuseContact',
+    ];
+    for (const name of lookupSchemas) {
+        assert.doesNotMatch(generatedBlock(name), /\| null;$/m, name);
+    }
 });
 
 // Each type table names every member of its generated type, optional and nullable
