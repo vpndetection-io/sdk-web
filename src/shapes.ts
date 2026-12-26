@@ -206,11 +206,6 @@ function isString(value: unknown): boolean {
     return typeof value === 'string';
 }
 
-/** An optional member: absent or null, or valid. */
-function optional(value: unknown, valid: (value: unknown) => boolean): boolean {
-    return value === undefined || value === null || valid(value);
-}
-
 function lists(value: unknown, member: string, valid: (entry: unknown) => boolean): boolean {
     return absentOr((value as Record<string, unknown>)[member], (list) => every(list, valid));
 }
