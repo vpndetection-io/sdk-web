@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.2.1 - 2026-12-26
+
+### Fixes
+
+- Refuse a null text, flag or number in a lookup answer ([`3a95d39`](https://github.com/vpndetection-io/sdk-web/commit/3a95d394e929821de0519da7623caf9023451fe2))
+
 ## 2.2.0 - 2026-12-25
 
 ### Fixes
