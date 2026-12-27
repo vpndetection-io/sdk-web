@@ -14,7 +14,7 @@ import { OauthApi } from './oauth.js';
 import { isBatch, isBatchError, isEntitlement, isLookup } from './shapes.js';
 import { isCacheStore, lifeMs, storeScope, StoreTier, type CacheStore } from './store.js';
 import {
-    asError, checkConcurrency, checkRetries, checkTimeout, deadline, readable, strictEncode, withoutClientOption,
+    asError, checkBaseUrl, checkConcurrency, checkRetries, checkTimeout, deadline, readable, strictEncode, withoutClientOption,
     withRetry,
 } from './transport.js';
 import { toResult, type Result } from './types.js';
@@ -69,6 +69,10 @@ export interface Options {
      * web page is readable by anyone who opens the page.
      */
     apiKey?: string;
+    /**
+     * Default `https://api.vpndetection.io`. A user and password in it are refused where `fetch` cannot
+     * send them, as in a browser, and are left out of `oauth.authorizationUrl` elsewhere.
+     */
     baseUrl?: string;
     /** Pass `false` to disable caching. */
     cache?: CacheOptions | false;
@@ -148,7 +152,7 @@ export class VPNDetection {
         const apiKey = checkApiKey(options.apiKey);
         // Every path appended starts with a slash, and a second one is another
         // path, which the API answers with a redirect.
-        const baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '');
+        const baseUrl = checkBaseUrl((options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, ''));
         // One client for the API and for the authorization server.
         this.client = withoutClientOption(createClient(createConfig({
             baseUrl: baseUrl,
@@ -166,6 +170,10 @@ export class VPNDetection {
         this.cache = cache === null ? null : new LRUCache<string, Result, () => Promise<Result>>({
             max: Math.min(checkCacheOption('max', cache.max) ?? 10_000, MAX_CACHE_HELD),
             ttl: ttlMs,
+            // The clock is read on every look-up of an entry. By default lru-cache holds it for a
+            // millisecond and lets a timer clear it, and a Cloudflare Worker drops that timer when its
+            // request ends first, so nothing expired after that.
+            ttlResolution: 0,
             // Concurrent misses for one address share one request: every
             // `fetch()` while it is in flight gets the same promise, and a
             // failure rejects them all and is cached for none.
