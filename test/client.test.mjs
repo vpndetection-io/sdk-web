@@ -645,3 +645,44 @@ function timeoutWarnings(t) {
     t.after(() => process.off('warning', listener));
     return seen;
 }
+
+// Each a user or password in a base URL, as the URL parser reads it or as whoever wrote it meant it.
+const LOGINS = [
+    'http://user:s3cret@127.0.0.1:1', 'https://s3cret@api.example.com', 'http://:s3cret@127.0.0.1:1',
+    'http:user:s3cret@127.0.0.1:1', 'http:\\\\user:s3cret@127.0.0.1:1', ' HTTP://user:s3cret@127.0.0.1:1',
+    'http://user:s3\ncret@127.0.0.1:1', 'http://user:s3cret@127.0.0.1:99999', '//user:s3cret@127.0.0.1:1/',
+    // A password with a `/`, `?` or `#` left unescaped ends the host early, and the URL does not parse.
+    'https://user:s3/cret@api.example.com', 'http://user:s3?cret@127.0.0.1:1', 'http://user:s3#cret@127.0.0.1:1',
+];
+
+// Node.js's `Request` takes no URL with a login, nor does a browser's, so through 2.2.1 every call of such a
+// client failed as a `network` error, and `authorizationUrl` wrote the password into the link it hands a
+// visitor's browser. Deno's takes one and sends it as basic auth, so there the client keeps it.
+test('a base URL with a login is refused where it cannot be sent, and never reaches a link', async () => {
+    for (const baseUrl of LOGINS) {
+        let sends = true;
+        try {
+            new Request(baseUrl);
+        } catch {
+            sends = false;
+        }
+        if (sends) {
+            const url = new VPNDetection({ baseUrl: baseUrl }).oauth.authorizationUrl('c', 'http://127.0.0.1/cb', 'x');
+            assert.ok(!/s3|cret|@/.test(url.split('?')[0]), `${baseUrl}: ${url}`);
+            continue;
+        }
+        for (const build of [() => new VPNDetection({ baseUrl: baseUrl })]) {
+            assert.throws(build, (err) => {
+                assert.ok(err instanceof VPNDetectionError, `${baseUrl}: ${err}`);
+                assert.deepEqual([err.kind, err.message],
+                    ['bad_request', 'baseUrl must not hold a user or password, which fetch cannot send']);
+                return true;
+            }, baseUrl);
+        }
+    }
+    // An `@` anywhere else is no login, nor is an empty one, and none of these changes.
+    for (const baseUrl of ['http://127.0.0.1:1/a@b', 'http://127.0.0.1:1/?q=a@b', 'http://@127.0.0.1:1', '/relative@b']) {
+        const url = new VPNDetection({ baseUrl: baseUrl }).oauth.authorizationUrl('c', 'http://127.0.0.1/cb', 'x');
+        assert.ok(url.startsWith(`${baseUrl}/oauth/authorize?`), `${baseUrl}: ${url}`);
+    }
+});

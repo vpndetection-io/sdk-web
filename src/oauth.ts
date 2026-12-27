@@ -3,7 +3,7 @@ import { oauthMetadata, oauthRevoke, oauthToken } from './generated/sdk.gen.js';
 import type { TokenRequest } from './generated/types.gen.js';
 
 import { errorFromResponse, oauthErrorFrom, VPNDetectionError } from './errors.js';
-import { checkTimeout, deadline, noResponse, withRetry, type Res } from './transport.js';
+import { checkTimeout, deadline, noResponse, withoutLogin, withRetry, type Res } from './transport.js';
 
 /** Per-call overrides for one OAuth request. Anything omitted falls back to the client's setting. */
 export interface OauthOptions {
@@ -121,7 +121,7 @@ export class OauthApi {
             .filter((param): param is [string, string] => param[1] !== undefined)
             .map(([name, value]) => `${name}=${percentEncode(name, value)}`)
             .join('&');
-        return `${this.client.getConfig().baseUrl ?? ''}/oauth/authorize?${query}`;
+        return `${withoutLogin(this.client.getConfig().baseUrl ?? '')}/oauth/authorize?${query}`;
     }
 
     /**
