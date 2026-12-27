@@ -73,7 +73,7 @@ test('each tier serves a superset of the tier below', { skip: LADDER }, async ()
     let below = null;
     for (const rung of observableRungs()) {
         const fixture = await answerFor(rung);
-        // cap_reached marks every answer to a key, and no other: it is not a field a tier serves.
+        // cap_reached, which an answer to a key may carry, is not a field a tier serves.
         const fields = new Set(Object.keys(fixture.result.raw).filter((f) => f !== 'cap_reached'));
         console.log(`${rung.tier}: ${fields.size} fields`);
         if (below !== null) {
@@ -102,7 +102,7 @@ test("a free-plan key's answer is the core answer: is_vpn, and no paid field", {
     const { result } = await answerFor(FREE_RUNG);
     const raw = result.raw;
 
-    assert.equal(raw.cap_reached, false, 'a key\'s answer carries cap_reached, false');
+    assert.notEqual(raw.cap_reached, true, 'a free key\'s answer is never a capped one');
     assert.equal(typeof raw.is_vpn, 'boolean', 'is_vpn is in the core answer');
     assert.equal(result.isVpn, raw.is_vpn);
     for (const field of ['is_hosting', 'is_cdn', 'is_bot', 'vpn', 'hosting', 'company', 'abuse']) {
@@ -134,7 +134,8 @@ test("a free-plan key's batch of one is answered", { skip: skipFor(FREE_RUNG) },
 
     const entry = got.get(PROBE);
     assert.ok(!(entry instanceof Error), `the batch of one failed: ${entry?.message}`);
-    assert.equal(entry.raw.cap_reached, false);
+    assert.notEqual(entry.raw.cap_reached, true, 'the batch\'s answer is never a capped one');
+    assert.equal(typeof entry.raw.is_vpn, 'boolean', 'is_vpn is in the core answer');
     assert.equal(entry.raw.is_vpn, entry.isVpn);
 });
 
