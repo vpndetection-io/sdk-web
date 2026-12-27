@@ -2,6 +2,13 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.2.2 - 2026-12-27
+
+### Fixes
+
+- Expire cached answers where a runtime drops pending timers ([`70bdf3a`](https://github.com/vpndetection-io/sdk-web/commit/70bdf3a8769b2c12ac1103003009cd37ab402469))
+- Refuse a base URL with a login where it cannot be sent ([`2fb6318`](https://github.com/vpndetection-io/sdk-web/commit/2fb63187ac0d7d0cfc6c9401fd58d4c1cdb5e2e7))
+
 ## 2.2.1 - 2026-12-26
 
 ### Fixes
