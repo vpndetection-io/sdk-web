@@ -251,7 +251,7 @@ test('a 200 that is not the documented answer is a server error, retried', async
 // case rather than passing it unread, so a member the corpus adds is asserted
 // here before it can pass vacuously.
 const DETAIL_KEYS = [
-    'vpn', 'hosting', 'dcproxy', 'ispproxy', 'pubproxy', 'carrier', 'satellite', 'ssh', 'smtp', 'web', 'dns_resolver',
+    'vpn', 'hosting', 'resproxy', 'mobproxy', 'dcproxy', 'ispproxy', 'pubproxy', 'carrier', 'satellite', 'ssh', 'smtp', 'web', 'dns_resolver',
     'bittorrent', 'bot', 'location', 'asn', 'company', 'abuse', 'hostname',
 ];
 const EXPECT_KEYS = ['ip', 'isBogon', 'present', 'absent', 'emptyPresent', 'raises', 'heldAbsent', ...DETAIL_KEYS];
@@ -531,31 +531,36 @@ test('caching can be turned off', async () => {
     assert.equal(stub.calls.length, 2);
 });
 
-// The browser SDK has no database calls, so it reads the entitlement's cases
+// The browser SDK has no database calls, so it reads the entitlement's and the lookup's cases
 // and names the rest as not its own.
 test('a closed vocabulary hands back a value it was not built with', async (t) => {
+    const calls = {
+        myEntitlement: ['/api/v1/entitlement', (client) => client.myEntitlement()],
+        lookup: ['/2a02:8388:1a02:9d80::7a', (client, target) => client.lookup(target)],
+    };
     const cases = data.vocabulary.cases;
-    assert.ok(cases.length >= 6);
-    let read = 0;
+    assert.ok(cases.length >= 7);
+    const read = new Set();
     for (const c of cases) {
-        if (c.call !== 'myEntitlement') {
+        if (!(c.call in calls)) {
             t.diagnostic(`${c.name}: ${c.call} is not a browser call`);
             continue;
         }
+        const [path, call] = calls[c.call];
         const client = new VPNDetection({
             apiKey: 'k',
             retries: 0,
             fetch: async (input) => {
                 const url = typeof input === 'string' ? input : input.url;
-                assert.equal(new URL(url).pathname, '/api/v1/entitlement', c.name);
+                assert.equal(decodeURIComponent(new URL(url).pathname), path, c.name);
                 return new Response(JSON.stringify(c.answer), { headers: { 'content-type': 'application/json' } });
             },
         });
-        const answer = await client.myEntitlement();
+        const answer = await call(client, c.target);
         for (const [member, value] of Object.entries(c.expect)) {
             assert.deepEqual(member.split('.').reduce((v, step) => v[step], answer), value, `${c.name}: ${member}`);
         }
-        read += 1;
+        read.add(c.call);
     }
-    assert.ok(read >= 2);
+    assert.deepEqual([...read].sort(), ['lookup', 'myEntitlement']);
 });

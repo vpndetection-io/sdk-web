@@ -230,6 +230,18 @@ export function held(r: Result, raw: LookupResponse, err: VPNDetectionError, rai
 `), []);
 });
 
+test('how a proxy matched is typed as the two values the spec lists', () => {
+    assert.deepEqual(compileErrors(`
+import type { Result } from './dist/index.js';
+
+export function matched(r: Result): void {
+    const resproxy: 'address' | 'block' | undefined = r.resproxy?.match;
+    const mobproxy: 'address' | 'block' | undefined = r.mobproxy?.match;
+    void [resproxy, mobproxy, r.raw.resproxy?.match === 'block'];
+}
+`), []);
+});
+
 test('a program that reads isVpn or asn.type as always present no longer compiles', () => {
     for (const [line, message] of [
         ['const vpn: boolean = r.isVpn;', /undefined/],

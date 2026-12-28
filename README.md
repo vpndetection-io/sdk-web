@@ -250,6 +250,10 @@ const token = await client.oauth.exchangeAuthorizationCode(clientId, query.get('
 
 Chrome and Edge from 109, Firefox from 115 ESR and Safari from 16.4. It runs in a page, in a web worker and in an extension's service worker, and TypeScript types come with the package. In Node.js use [`vpndetection`](https://www.npmjs.com/package/vpndetection), which also downloads the databases.
 
+## A proxy next door
+
+On an IPv6 address, a residential or mobile proxy can match because of a neighbor. `result.resproxy?.match` and `result.mobproxy?.match` read `'block'` when another address in the same home's or phone's /64 was in the network in the last 7 days, which is weaker evidence than `'address'`, this address itself: ask for more rather than refuse on it.
+
 ## `undefined` is not `false`
 
 `false` means that we checked and it isn't so, while `undefined` means that your key's plan doesn't cover the field. A free key knows VPNs, Tor and relays, so there `!result.isHosting` is true for every server and `!result.isResproxy` for every residential proxy. [Plans and fields](https://docs.vpndetection.io/get-started/plans-and-fields?utm_source=readme&utm_medium=referral&utm_campaign=sdk-web#a-missing-field-is-not-false) has the list.

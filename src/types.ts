@@ -16,9 +16,9 @@ export type {
 
 /**
  * Which VPN an address belongs to. A populated object has every key your plan answers, even one
- * with nothing in it. `method`, which no answer carries, is not named here.
+ * with nothing in it.
  */
-export type VpnDetail = Omit<WireVpnDetail, 'method'>;
+export type VpnDetail = WireVpnDetail;
 
 /**
  * The AS announcing an address. Every answer carries `country` and `rpki_status`. `type` is a
@@ -96,9 +96,9 @@ export interface Result {
      */
     isBot?: boolean;
     /**
-     * On every answer, `false`: a key past its organization's quota, or a paid key's overage cap,
-     * is refused with a 429 rather than answered, and the member stays for the clients that read
-     * it. A `true` answer would leave out `isVpn` and `asn.type` and raise `quota_exceeded`, so a
+     * No longer returned: a key past its organization's quota, or a paid key's overage cap, is
+     * refused with a 429 rather than answered, and the member stays for code written to read it.
+     * A `true` answer would leave out `isVpn` and `asn.type` and raise `quota_exceeded`, so a
      * `true` is read from the error's `result`.
      */
     capReached?: boolean;

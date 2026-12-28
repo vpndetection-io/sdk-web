@@ -32,9 +32,9 @@ export const MEMBERS = {
     relay: { required: CLASS_KEYS, optional: [] },
     tor: { required: CLASS_KEYS, optional: [] },
     cdn: { required: CLASS_KEYS, optional: [] },
-    resproxy: { required: PROXY_KEYS, optional: [] },
+    resproxy: { required: PROXY_KEYS, optional: ['match'] },
     dcproxy: { required: PROXY_KEYS, optional: [] },
-    mobproxy: { required: PROXY_KEYS, optional: [] },
+    mobproxy: { required: PROXY_KEYS, optional: ['match'] },
     pubproxy: {
         required: ['entry', 'exit', 'protocols', 'num_ports', 'num_proxies', 'last_seen', 'last_usable'],
         optional: [],
