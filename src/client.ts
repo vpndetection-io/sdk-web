@@ -15,7 +15,7 @@ import { isBatch, isBatchError, isEntitlement, isLookup } from './shapes.js';
 import { isCacheStore, lifeMs, storeScope, StoreTier, type CacheStore } from './store.js';
 import {
     asError, checkBaseUrl, checkConcurrency, checkRetries, checkTimeout, deadline, readable, strictEncode, withoutClientOption,
-    withRetry,
+    withoutLogin, withRetry,
 } from './transport.js';
 import { toResult, type Result } from './types.js';
 
@@ -77,7 +77,8 @@ export interface Options {
     apiKey?: string;
     /**
      * Default `https://api.vpndetection.io`. A user and password in it are refused where `fetch` cannot
-     * send them, as in a browser, and are left out of `oauth.authorizationUrl` elsewhere.
+     * send them, as in a browser, and are left out of `oauth.authorizationUrl` elsewhere. With an
+     * `apiKey`, a request that carries the key sends it alone, not the login.
      */
     baseUrl?: string;
     /** Pass `false` to disable caching. */
@@ -159,14 +160,18 @@ export class VPNDetection {
         // Every path appended starts with a slash, and a second one is another
         // path, which the API answers with a redirect.
         const baseUrl = checkBaseUrl((options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, ''));
-        // One client for the API and for the authorization server.
-        this.client = withoutClientOption(createClient(createConfig({
-            baseUrl: baseUrl,
-            ...(apiKey === undefined ? {} : { auth: bearerOnly(apiKey) }),
-            // Looked up on each request rather than bound here, so a script that wraps
-            // the page's fetch after this client is built still sees its requests.
-            fetch: options.fetch ?? ((input, init) => globalThis.fetch(input, init)),
+        // Looked up on each request rather than bound here, so a script that wraps
+        // the page's fetch after this client is built still sees its requests.
+        const send: typeof globalThis.fetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
+        const connect = (url: string, key: string | undefined) => withoutClientOption(createClient(createConfig({
+            baseUrl: url,
+            ...(key === undefined ? {} : { auth: bearerOnly(key) }),
+            fetch: send,
         })));
+        // A runtime that takes a login in a URL, as Deno does, sends it as Basic auth in an
+        // `Authorization` header of its own, ahead of the key's.
+        const keyedUrl = apiKey === undefined ? baseUrl : withoutLogin(baseUrl);
+        this.client = connect(keyedUrl, apiKey);
         this.retries = checkRetries(options.retries) ?? 2;
         this.timeoutMs = checkTimeout(options.timeoutMs) ?? DEFAULT_TIMEOUT_MS;
         this.limit = pLimit(checkConcurrency(options.concurrency) ?? 8);
@@ -197,7 +202,10 @@ export class VPNDetection {
             throw new VPNDetectionError('bad_request', 'cache.store must have a get and a set function');
         }
         this.store = store === undefined ? null : new StoreTier(store, storeScope(baseUrl, apiKey), ttlMs);
-        this.oauth = new OauthApi(this.client, this.retries, this.timeoutMs);
+        // The OAuth calls send no key, so a login in the base URL still goes with them.
+        this.oauth = new OauthApi(
+            keyedUrl === baseUrl ? this.client : connect(baseUrl, undefined), this.retries, this.timeoutMs,
+        );
     }
 
     /**

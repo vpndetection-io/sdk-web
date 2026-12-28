@@ -54,3 +54,21 @@ Deno.test('every call reaches the origin and reads its answer', async () => {
         await server.shutdown();
     }
 });
+
+// Deno's Request takes a login in a URL and sends it as Basic auth, which the API would read in place of
+// the key. `headers.get` joins the values when a request carries two.
+Deno.test('with an API key, a login in the base URL is not sent beside it', async () => {
+    const seen = [];
+    const server = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen: () => {} }, (request) => {
+        seen.push(request.headers.get('authorization'));
+        return Response.json({ ip: '8.8.8.8', is_vpn: true });
+    });
+    try {
+        const baseUrl = `http://user:pass@127.0.0.1:${server.addr.port}`;
+        await new VPNDetection({ baseUrl: baseUrl, apiKey: 'key', retries: 0 }).lookup('8.8.8.8');
+        await new VPNDetection({ baseUrl: baseUrl, retries: 0 }).lookup('8.8.8.8');
+        assert.deepEqual(seen, ['Bearer key', `Basic ${btoa('user:pass')}`]);
+    } finally {
+        await server.shutdown();
+    }
+});

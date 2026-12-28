@@ -707,6 +707,54 @@ function timeoutWarnings(t) {
     return seen;
 }
 
+// Node.js's `Request` takes no URL with a login, nor does a browser's, so this one stands in for Deno's,
+// which sends the login as Basic auth beside the request's own headers: through 2.2.2 every call sent both.
+test('a base URL with a login sends the API key alone, and the login only without one', async (t) => {
+    const NativeRequest = globalThis.Request;
+    t.after(() => {
+        globalThis.Request = NativeRequest;
+    });
+    globalThis.Request = class extends NativeRequest {
+        constructor(input, init) {
+            const login = typeof input === 'string' ? /^(https?:\/\/)([^/?#]*)@/.exec(input) : null;
+            super(login === null ? input : input.replace(login[0], login[1]), init);
+            if (login !== null) {
+                this.headers.append('authorization', `Basic ${btoa(login[2])}`);
+            }
+        }
+    };
+    const sent = [];
+    const fetch = async (input) => {
+        const path = new URL(input.url).pathname;
+        sent.push([path, input.headers.get('authorization')]);
+        if (path === '/batch') {
+            return Response.json({ results: {}, errors: {} });
+        }
+        if (path === '/oauth/revoke') {
+            return new Response(null);
+        }
+        return Response.json({ ip: '8.8.8.8', is_vpn: false });
+    };
+    const paths = ['/8.8.8.8', '/myip', '/batch'];
+    const basic = (login) => `Basic ${btoa(login)}`;
+
+    for (const [apiKey, login, keyed] of [
+        ['SECRET', 'user:pass', 'Bearer SECRET'],
+        ['SECRET', 's3cret', 'Bearer SECRET'],
+        [undefined, 'user:pass', basic('user:pass')],
+    ]) {
+        const client = new VPNDetection({ apiKey: apiKey, baseUrl: `https://${login}@api.example.test`, fetch: fetch });
+        sent.length = 0;
+        await client.lookup('8.8.8.8');
+        await client.myIp();
+        await client.lookupBatch(['9.9.9.9', '1.1.1.1']);
+        assert.deepEqual(sent, paths.map((path) => [path, keyed]), `${apiKey} ${login}`);
+        sent.length = 0;
+        await client.oauth.revoke('c', 't');
+        assert.deepEqual(sent, [['/oauth/revoke', basic(login)]], `${apiKey} ${login}`);
+    }
+});
+
 // Each a user or password in a base URL, as the URL parser reads it or as whoever wrote it meant it.
 const LOGINS = [
     'http://user:s3cret@127.0.0.1:1', 'https://s3cret@api.example.com', 'http://:s3cret@127.0.0.1:1',
@@ -718,7 +766,8 @@ const LOGINS = [
 
 // Node.js's `Request` takes no URL with a login, nor does a browser's, so through 2.2.1 every call of such a
 // client failed as a `network` error, and `authorizationUrl` wrote the password into the link it hands a
-// visitor's browser. Deno's takes one and sends it as basic auth, so there the client keeps it.
+// visitor's browser. Deno's takes one and sends it as basic auth, so there the client keeps it, and
+// sends it where no API key goes.
 test('a base URL with a login is refused where it cannot be sent, and never reaches a link', async () => {
     for (const baseUrl of LOGINS) {
         let sends = true;
