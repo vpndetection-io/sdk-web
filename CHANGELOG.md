@@ -2,6 +2,17 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.3.0 - 2026-12-28
+
+### Features
+
+- Type how a residential or mobile proxy matched ([`6a5264d`](https://github.com/vpndetection-io/sdk-web/commit/6a5264df37936edf72e7c0559c6cd95bae934b2e))
+
+### Fixes
+
+- Keep over-long batch lines from failing the addresses sent with them ([`cb64f7a`](https://github.com/vpndetection-io/sdk-web/commit/cb64f7a772a0ca088c1a19193e1d259652f7871a))
+- Send the API key alone when the base URL also holds a login ([`537c6f3`](https://github.com/vpndetection-io/sdk-web/commit/537c6f3e78a3917d3af9e65a2738e79d98921168))
+
 ## 2.2.2 - 2026-12-27
 
 ### Fixes
