@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { isIP } from 'node:net';
 import { test } from 'node:test';
 
 import { VPNDetection, VPNDetectionError, isBogon } from '../dist/index.js';
@@ -112,6 +113,66 @@ test('a null concurrency reads as unset, on the client and per call', async () =
     // Seven chunks, all in flight under the default of 8.
     assert.equal(t.state.calls, 7);
     assert.equal(t.state.peak, 7);
+});
+
+// Answers POST /batch as the API does: a body past 3 MB is refused whole, and text that is no address
+// gets its own 400.
+const BODY_LIMIT = 3 * 1024 * 1024;
+
+function limitedBatchFetch() {
+    const state = { sizes: [] };
+    const fetch = async (input) => {
+        const body = await input.text();
+        state.sizes.push(Buffer.byteLength(body));
+        if (Buffer.byteLength(body) > BODY_LIMIT) {
+            return Response.json({ error: 'request body too large' }, { status: 413 });
+        }
+        const results = {};
+        const errors = {};
+        for (const ip of JSON.parse(body).ips) {
+            if (isIP(ip)) {
+                results[ip] = { ip: ip, is_vpn: false };
+            } else {
+                errors[ip] = { status: 400, error: 'not a valid IP address' };
+            }
+        }
+        return Response.json({ results: results, errors: errors });
+    };
+    return { fetch: fetch, state: state };
+}
+
+test('over-long lines in a batch cost only their own entries', async () => {
+    const valid = addrs.slice(0, 600);
+    // Two bytes a character, so a limit counted in characters would not split these.
+    const junk = Array.from({ length: 400 }, (_, i) => `${i}-${'é'.repeat(4600)}`);
+    const huge = 'x'.repeat(4 * 1024 * 1024);
+    const t = limitedBatchFetch();
+    const client = new VPNDetection({ fetch: t.fetch, apiKey: 'k' });
+
+    const answers = await client.lookupBatch([...valid.slice(0, 300), ...junk, huge, ...valid.slice(300)]);
+
+    assert.equal(answers.size, 1001);
+    assert.equal(valid.filter((ip) => answers.get(ip).ip === ip).length, 600);
+    for (const line of junk) {
+        assert.equal(answers.get(line).status, 400, 'a line that fits is judged by the API');
+    }
+    assert.equal(answers.get(huge).status, 413);
+    const over = t.state.sizes.filter((size) => size > BODY_LIMIT);
+    assert.equal(over.length, 1, 'only the line no body can hold went over');
+});
+
+// 2 MB of quotes as they are, and twice that as JSON writes them.
+test('a batch counts its user agents, as JSON escapes them', async () => {
+    const ips = addrs.slice(0, 1000);
+    const t = limitedBatchFetch();
+    const client = new VPNDetection({ fetch: t.fetch, apiKey: 'k' });
+
+    const userAgents = Object.fromEntries(ips.map((ip) => [ip, '"'.repeat(2000)]));
+    const answers = await client.lookupBatch(ips, { userAgents: userAgents });
+
+    assert.equal(ips.filter((ip) => answers.get(ip).ip === ip).length, 1000);
+    assert.equal(t.state.sizes.length, 2);
+    assert.ok(t.state.sizes.every((size) => size <= BODY_LIMIT), t.state.sizes.join(', '));
 });
 
 test('retries are configurable per call', async () => {

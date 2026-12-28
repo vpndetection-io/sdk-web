@@ -204,7 +204,7 @@ What to do with each is in the [guide to real crawlers](https://docs.vpndetectio
 | Answers private addresses itself, with no request | always | `client.isBogon(ip)` asks the same, and so does the exported `isBogon` |
 | Tries again after a rate limit or a failure | twice | `retries` |
 | Abandons an attempt that hangs | after 30 seconds | `timeoutMs`; a person looking at a popup won't wait that long |
-| Sends a long list in parts of 1,000 | 8 at once | `concurrency` |
+| Sends a long list in parts of up to 1,000 addresses and 3 MB | 8 at once | `concurrency` |
 
 `retries` and `timeoutMs` also go in the options of a single call, and `concurrency` in a batch's.
 
