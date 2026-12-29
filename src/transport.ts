@@ -21,8 +21,9 @@ export function unwrap<T>(res: Res): T {
 // slash there, and drops tabs, newlines and leading blanks wherever they are.
 const LOGIN = /^([a-z][a-z0-9+.-]*:[/\\]*|[/\\]{2,})[^/\\?#]*@/i;
 
-// Any `@` in a URL naming a host, a login without its `//` included.
-const AT = /^([a-z][a-z0-9+.-]*:|[/\\]{2}).*@/i;
+// Any `@` in a URL naming a host, a login without its `//` included. `s`, so that a line separator in a
+// password does not hide it.
+const AT = /^([a-z][a-z0-9+.-]*:|[/\\]{2}).*@/is;
 
 // A scheme and its slashes, or a `//`, and the host after them: what is left is the path, query and
 // fragment. A relative URL has none of it.

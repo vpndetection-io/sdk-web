@@ -827,3 +827,20 @@ test('a base URL with an @ past its host is refused, with nothing sent', () => {
     }
     assert.equal(sent, 0, 'a request was sent');
 });
+
+// Through 2.3.0 the line separator hid the login from the check, and each call's error then quoted the URL,
+// password and all.
+test('a login holding a line separator is refused like any other', () => {
+    for (const separator of ['\u2028', '\u2029']) {
+        const baseUrl = `https://alice:s3${separator}cret@api.example.test`;
+        try {
+            new Request(baseUrl);
+            continue; // This runtime sends it.
+        } catch {}
+        assert.throws(() => new VPNDetection({ baseUrl: baseUrl }), (err) => {
+            assert.deepEqual([err.kind, err.message],
+                ['bad_request', 'baseUrl must not hold a user or password, which fetch cannot send']);
+            return true;
+        });
+    }
+});
