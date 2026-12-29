@@ -78,7 +78,9 @@ export interface Options {
     /**
      * Default `https://api.vpndetection.io`. A user and password in it are refused where `fetch` cannot
      * send them, as in a browser, and are left out of `oauth.authorizationUrl` elsewhere. With an
-     * `apiKey`, a request that carries the key sends it alone, not the login.
+     * `apiKey`, a request that carries the key sends it alone, not the login. An `@` past the host is
+     * refused as `bad_request`, since a password holding a raw `/`, `?` or `#` leaves one there:
+     * percent-encode such a password, and write an `@` in a path as `%40`.
      */
     baseUrl?: string;
     /** Pass `false` to disable caching. */

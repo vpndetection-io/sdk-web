@@ -790,9 +790,40 @@ test('a base URL with a login is refused where it cannot be sent, and never reac
             }, baseUrl);
         }
     }
-    // An `@` anywhere else is no login, nor is an empty one, and none of these changes.
-    for (const baseUrl of ['http://127.0.0.1:1/a@b', 'http://127.0.0.1:1/?q=a@b', 'http://@127.0.0.1:1', '/relative@b']) {
+    // An empty login names nobody, and is left as it is.
+    for (const baseUrl of ['http://@127.0.0.1:1', '/relative/%40b']) {
         const url = new VPNDetection({ baseUrl: baseUrl }).oauth.authorizationUrl('c', 'http://127.0.0.1/cb', 'x');
         assert.ok(url.startsWith(`${baseUrl}/oauth/authorize?`), `${baseUrl}: ${url}`);
     }
+});
+
+// A password holding a raw `/`, `?` or `#` ends the host early, so `https://alice:123/456@host` names the
+// host `alice` and port 123, and through 2.3.0 the key was sent there.
+test('a base URL with an @ past its host is refused, with nothing sent', () => {
+    const { baseUrlLogin } = data;
+    let sent = 0;
+    const fetch = async () => {
+        sent++;
+        return Response.json({});
+    };
+    const spelled = [
+        'https:\\\\alice:123\\456@api.vpndetection.io', '//alice:123/456@api.vpndetection.io',
+        'https:alice:123/456@api.vpndetection.io', 'alice:123/456@api.vpndetection.io',
+        'https:/\t/alice:123/456@api.vpndetection.io', ' https://alice:123/456@api.vpndetection.io',
+        'https://alice:123/456\u2028@api.vpndetection.io', 'https://alice:123/456/@localhost:8080',
+        'https://proxy.example.test/v1/@edge', 'https://proxy.example.test/?q=a@b', '/relative@b',
+    ];
+    assert.ok(baseUrlLogin.refused.length > 0 && baseUrlLogin.accepted.length > 0);
+    for (const baseUrl of [...baseUrlLogin.refused, ...spelled]) {
+        assert.throws(() => new VPNDetection({ baseUrl: baseUrl, apiKey: 'k', fetch: fetch }), (err) => {
+            assert.ok(err instanceof VPNDetectionError, `${baseUrl}: ${err}`);
+            assert.equal(err.kind, 'bad_request', baseUrl);
+            assert.ok(!/alice|123|456|vpndetection|localhost|example/.test(err.message), `${baseUrl}: ${err.message}`);
+            return true;
+        }, baseUrl);
+    }
+    for (const baseUrl of baseUrlLogin.accepted) {
+        assert.doesNotThrow(() => new VPNDetection({ baseUrl: baseUrl, apiKey: 'k', fetch: fetch }), baseUrl);
+    }
+    assert.equal(sent, 0, 'a request was sent');
 });

@@ -21,18 +21,21 @@ export function unwrap<T>(res: Res): T {
 // slash there, and drops tabs, newlines and leading blanks wherever they are.
 const LOGIN = /^([a-z][a-z0-9+.-]*:[/\\]*|[/\\]{2,})[^/\\?#]*@/i;
 
-// Any `@` in a URL naming a host. A password holding an unescaped `/`, `?` or `#` ends the host early, so
-// LOGIN misses its `@`, and the URL parser refuses the whole.
+// Any `@` in a URL naming a host, a login without its `//` included.
 const AT = /^([a-z][a-z0-9+.-]*:|[/\\]{2}).*@/i;
+
+// A scheme and its slashes, or a `//`, and the host after them: what is left is the path, query and
+// fragment. A relative URL has none of it.
+const AUTHORITY = /^([a-z][a-z0-9+.-]*:\/*|\/{2,})[^/?#]*/i;
 
 function parsedText(url: string): string {
     return url.replace(/[\t\n\r]/g, '').replace(/^[\u0000-\u0020]+/, '');
 }
 
 /**
- * The base URL as given, or refused where it holds a login this runtime cannot send: the `Request` of
- * Node.js and of a browser takes no URL with one, so every call would fail. Deno's sends it as basic auth,
- * and there it stays. The message never repeats it.
+ * The base URL as given, or refused where it holds an `@` past its host, or a login this runtime cannot
+ * send: the `Request` of Node.js and of a browser takes no URL with one, so every call would fail. Deno's
+ * sends it as basic auth, and there it stays. The message never repeats any of the URL.
  */
 export function checkBaseUrl(baseUrl: string): string {
     if (AT.test(parsedText(baseUrl))) {
@@ -43,6 +46,15 @@ export function checkBaseUrl(baseUrl: string): string {
                 'bad_request', 'baseUrl must not hold a user or password, which fetch cannot send',
             );
         }
+    }
+    // A password holding a raw `/`, `?` or `#` ends the host early and leaves its `@` past it:
+    // `https://alice:123/456@api.vpndetection.io` names the host `alice`, and the key would go there.
+    if (parsedText(baseUrl).replace(/\\/g, '/').replace(AUTHORITY, '').includes('@')) {
+        throw new VPNDetectionError(
+            'bad_request',
+            'baseUrl must not hold an @ past its host: percent-encode a password holding /, ? or #, '
+            + 'and write an @ in a path as %40',
+        );
     }
     return baseUrl;
 }
