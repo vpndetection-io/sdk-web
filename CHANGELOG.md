@@ -2,6 +2,18 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.4.0 - 2026-12-29
+
+### Features
+
+- Cancel any call with an AbortSignal ([`54568c0`](https://github.com/vpndetection-io/sdk-web/commit/54568c0d7ded78ad2f435cf3766b15d9c1095d34))
+
+### Fixes
+
+- Refuse a base URL whose password holds a raw /, ? or # ([`960d27e`](https://github.com/vpndetection-io/sdk-web/commit/960d27e11119f959d5cd852c0825ef95975c156a))
+- Never quote a password holding a line separator in an error ([`b31b641`](https://github.com/vpndetection-io/sdk-web/commit/b31b641a2537b66b28f72f4cc0c5b14d7ab41e43))
+- Stop waiting on a cache store that never answers ([`7f7b7c9`](https://github.com/vpndetection-io/sdk-web/commit/7f7b7c9f3f3ca5c9a01b41a98c8c7ea8250a0ecd))
+
 ## 2.3.0 - 2026-12-28
 
 ### Features
