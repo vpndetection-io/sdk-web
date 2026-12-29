@@ -26,12 +26,6 @@ export interface CacheStore {
 // The longest a lookup waits for one call to a store.
 const STORE_WAIT_MS = 1000;
 
-// How many of a batch's entries are read at once.
-const READS_AT_ONCE = 100;
-
-// What a `get` still pending after STORE_WAIT_MS reads as.
-const UNANSWERED = Symbol('unanswered');
-
 /**
  * The client's side of a `CacheStore`. A store is a cache, never a source of
  * errors: one that throws, rejects or is too slow to answer reads as a miss, and a
@@ -47,25 +41,54 @@ export class StoreTier {
     ) {}
 
     async get(ip: string, agent: string | undefined): Promise<Result | undefined> {
-        return readEntry(await this.ask(ip, agent));
+        try {
+            return readEntry(await within(STORE_WAIT_MS, this.store.get(this.keyFor(ip, agent))));
+        } catch {
+            return undefined;
+        }
     }
 
     /**
-     * A batch's entries, in the order asked. Read in groups, so that each `get` has its second from
-     * about when the store starts on it rather than from the back of a long queue. A group of which
-     * none answered ends the reading, so a store that hangs costs a batch one wait.
+     * A batch's entries, in the order asked, all read at once. The rest are given up on once the store
+     * has answered none for a second, so one answering a key at a time is still heard out, and reads that
+     * hang cost a batch one wait.
      */
-    async getAll(ips: readonly string[], agents: ReadonlyMap<string, string>): Promise<(Result | undefined)[]> {
-        const found: (Result | undefined)[] = [];
-        for (let i = 0; i < ips.length; i += READS_AT_ONCE) {
-            const group = ips.slice(i, i + READS_AT_ONCE);
-            const stored = await Promise.all(group.map((ip) => this.ask(ip, agents.get(ip))));
-            if (stored.every((entry) => entry === UNANSWERED)) {
-                break;
+    getAll(ips: readonly string[], agents: ReadonlyMap<string, string>): Promise<(Result | undefined)[]> {
+        return new Promise((resolve) => {
+            const found = new Array<Result | undefined>(ips.length);
+            let left = ips.length;
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const done = () => {
+                left = 0;
+                clearTimeout(timer);
+                resolve([...found]);
+            };
+            const wait = () => {
+                clearTimeout(timer);
+                timer = setTimeout(done, STORE_WAIT_MS);
+            };
+            const heard = (i: number, result: Result | undefined) => {
+                if (left === 0) {
+                    return;
+                }
+                found[i] = result;
+                if (--left === 0) {
+                    done();
+                } else {
+                    wait();
+                }
+            };
+            ips.forEach((ip, i) => {
+                void new Promise((read) => read(this.store.get(this.keyFor(ip, agents.get(ip)))))
+                    .then(readEntry)
+                    .then((result) => heard(i, result), () => heard(i, undefined));
+            });
+            if (left === 0) {
+                done();
+            } else {
+                wait();
             }
-            found.push(...stored.map(readEntry));
-        }
-        return found;
+        });
     }
 
     async set(ip: string, agent: string | undefined, result: Result): Promise<void> {
@@ -73,14 +96,6 @@ export class StoreTier {
             await within(STORE_WAIT_MS, this.store.set(this.keyFor(ip, agent), result, lifeMs(result, this.ttlMs)));
         } catch {
             // Costs a request on the next miss, nothing more.
-        }
-    }
-
-    private async ask(ip: string, agent: string | undefined): Promise<unknown> {
-        try {
-            return await within(STORE_WAIT_MS, this.store.get(this.keyFor(ip, agent)));
-        } catch {
-            return undefined;
         }
     }
 
@@ -98,10 +113,10 @@ function readEntry(stored: unknown): Result | undefined {
     return isLookup(raw) ? toResult(raw as LookupResponse) : undefined;
 }
 
-// What `value` settles to, or `UNANSWERED` once `ms` have passed without it.
-function within<T>(ms: number, value: Promise<T> | T): Promise<T | typeof UNANSWERED> {
+// What `value` settles to, or `undefined` once `ms` have passed without it.
+function within<T>(ms: number, value: Promise<T> | T): Promise<T | undefined> {
     return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => resolve(UNANSWERED), ms);
+        const timer = setTimeout(() => resolve(undefined), ms);
         void Promise.resolve(value).then(resolve, reject).finally(() => clearTimeout(timer));
     });
 }

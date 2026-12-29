@@ -313,7 +313,7 @@ test('a batch keeps what a store holds, however long all of it takes to read', a
     assert.deepEqual(server.state.paths, [], 'a stored answer was asked for again');
 });
 
-test('a batch over a store that never answers waits for it once', async () => {
+test('a batch over a store that never answers waits for it once', { timeout: 10_000 }, async () => {
     const ips = Array.from({ length: 700 }, (_, i) => `146.70.${i >> 8}.${i & 255}`);
     let reads = 0;
     const get = () => {
@@ -323,11 +323,31 @@ test('a batch over a store that never answers waits for it once', async () => {
     const server = api();
     const client = new VPNDetection({ fetch: server.fetch, cache: { store: { get: get, set: () => {} } } });
 
+    const started = Date.now();
     const out = await soon(client.lookupBatch(ips));
 
+    assert.ok(Date.now() - started < 1900, 'the batch waited for the store more than once');
     assert.equal(out.size, ips.length);
     assert.equal(server.state.batched.flat().length, ips.length);
-    assert.equal(reads, 100, 'the reading went on past a group none of which answered');
+    assert.equal(reads, ips.length);
+});
+
+test('a batch reads a slow store all at once, and reads that hang cost it one wait', async () => {
+    const ips = Array.from({ length: 700 }, (_, i) => `146.70.${i >> 8}.${i & 255}`);
+    const store = mapStore();
+    await new VPNDetection({ fetch: api().fetch, cache: { store: store } }).lookupBatch(ips);
+    const hung = ips.filter((_, i) => i % 100 === 0);
+    const get = (key) => (hung.some((ip) => key.endsWith(`:${ip}`))
+        ? never()
+        : new Promise((resolve) => setTimeout(() => resolve(store.entries.get(key)), 200)));
+    const server = api();
+    const client = new VPNDetection({ fetch: server.fetch, cache: { store: { get: get, set: () => {} } } });
+
+    const started = Date.now();
+    await soon(client.lookupBatch(ips));
+
+    assert.ok(Date.now() - started < 2500, `the reads took ${Date.now() - started} ms`);
+    assert.deepEqual(server.state.batched.flat(), hung);
 });
 
 test('a get that answers well inside the second is used', async () => {
