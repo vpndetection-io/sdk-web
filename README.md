@@ -140,7 +140,7 @@ const store = {
 };
 ```
 
-`ttlMs` says how long the answer is good for, and dropping it after that is the store's work. The `key` holds a hash of your API key, never the key. A store that throws costs you a request and nothing else. `myIp()` is never kept anywhere, since a laptop changes networks and the question is which one it's on now. So the popup above uses one lookup each time it opens.
+`ttlMs` says how long the answer is good for, and dropping it after that is the store's work. The `key` holds a hash of your API key, never the key. A store that throws, or hasn't answered a `get` within a second, costs you a request and nothing else, and a `set` is waited for a second at most. `myIp()` is never kept anywhere, since a laptop changes networks and the question is which one it's on now. So the popup above uses one lookup each time it opens.
 
 ## When there is no answer
 

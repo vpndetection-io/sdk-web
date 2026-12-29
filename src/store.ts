@@ -14,18 +14,30 @@ import { toResult, type Result } from './types.js';
  * agent appends it, `?user_agent=` and the agent percent-encoded, since its answer
  * carries that agent's verdict. `set` is handed how long
  * the answer stays fresh; dropping it once that has passed is the store's job.
+ *
+ * A `get` that has not answered within a second reads as a miss, and the API is
+ * asked. A `set` is waited for a second at most.
  */
 export interface CacheStore {
     get(key: string): Promise<Result | undefined> | Result | undefined;
     set(key: string, result: Result, ttlMs: number): Promise<void> | void;
 }
 
+// The longest a lookup waits for one call to a store.
+const STORE_WAIT_MS = 1000;
+
+// How many of a batch's entries are read at once.
+const READS_AT_ONCE = 100;
+
+// What a `get` still pending after STORE_WAIT_MS reads as.
+const UNANSWERED = Symbol('unanswered');
+
 /**
  * The client's side of a `CacheStore`. A store is a cache, never a source of
- * errors: one that throws or rejects reads as a miss and a write that fails is
- * dropped, so either costs a request and never an answer. An entry it hands back
- * is read the way an answer off the wire is, so one that is not a lookup answer
- * is a miss too.
+ * errors: one that throws, rejects or is too slow to answer reads as a miss, and a
+ * write that fails is dropped, so either costs a request and never an answer. An
+ * entry it hands back is read the way an answer off the wire is, so one that is not
+ * a lookup answer is a miss too.
  */
 export class StoreTier {
     constructor(
@@ -35,24 +47,40 @@ export class StoreTier {
     ) {}
 
     async get(ip: string, agent: string | undefined): Promise<Result | undefined> {
-        let stored: unknown;
-        try {
-            stored = await this.store.get(this.keyFor(ip, agent));
-        } catch {
-            return undefined;
+        return readEntry(await this.ask(ip, agent));
+    }
+
+    /**
+     * A batch's entries, in the order asked. Read in groups, so that each `get` has its second from
+     * about when the store starts on it rather than from the back of a long queue. A group of which
+     * none answered ends the reading, so a store that hangs costs a batch one wait.
+     */
+    async getAll(ips: readonly string[], agents: ReadonlyMap<string, string>): Promise<(Result | undefined)[]> {
+        const found: (Result | undefined)[] = [];
+        for (let i = 0; i < ips.length; i += READS_AT_ONCE) {
+            const group = ips.slice(i, i + READS_AT_ONCE);
+            const stored = await Promise.all(group.map((ip) => this.ask(ip, agents.get(ip))));
+            if (stored.every((entry) => entry === UNANSWERED)) {
+                break;
+            }
+            found.push(...stored.map(readEntry));
         }
-        if (typeof stored !== 'object' || stored === null) {
-            return undefined;
-        }
-        const raw = (stored as { raw?: unknown }).raw;
-        return isLookup(raw) ? toResult(raw as LookupResponse) : undefined;
+        return found;
     }
 
     async set(ip: string, agent: string | undefined, result: Result): Promise<void> {
         try {
-            await this.store.set(this.keyFor(ip, agent), result, lifeMs(result, this.ttlMs));
+            await within(STORE_WAIT_MS, this.store.set(this.keyFor(ip, agent), result, lifeMs(result, this.ttlMs)));
         } catch {
             // Costs a request on the next miss, nothing more.
+        }
+    }
+
+    private async ask(ip: string, agent: string | undefined): Promise<unknown> {
+        try {
+            return await within(STORE_WAIT_MS, this.store.get(this.keyFor(ip, agent)));
+        } catch {
+            return undefined;
         }
     }
 
@@ -60,6 +88,22 @@ export class StoreTier {
         const key = `${this.scope}:${ip}`;
         return agent === undefined ? key : `${key}?user_agent=${strictEncode(agent)}`;
     }
+}
+
+function readEntry(stored: unknown): Result | undefined {
+    if (typeof stored !== 'object' || stored === null) {
+        return undefined;
+    }
+    const raw = (stored as { raw?: unknown }).raw;
+    return isLookup(raw) ? toResult(raw as LookupResponse) : undefined;
+}
+
+// What `value` settles to, or `UNANSWERED` once `ms` have passed without it.
+function within<T>(ms: number, value: Promise<T> | T): Promise<T | typeof UNANSWERED> {
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => resolve(UNANSWERED), ms);
+        void Promise.resolve(value).then(resolve, reject).finally(() => clearTimeout(timer));
+    });
 }
 
 /**

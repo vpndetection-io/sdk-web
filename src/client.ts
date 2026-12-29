@@ -59,7 +59,9 @@ export interface CacheOptions {
     /**
      * Where answers outlive this client: read after the in-memory cache misses and
      * before the network, and written after each answer the API serves. Bogons,
-     * errors, `myIp` and `myEntitlement` are never stored.
+     * errors, `myIp` and `myEntitlement` are never stored. A `get` that has not
+     * answered within a second reads as a miss, and a `set` is waited for a
+     * second at most.
      */
     store?: CacheStore;
 }
@@ -481,7 +483,7 @@ export class VPNDetection {
     private async unstored(
         ips: string[], agents: Map<string, string>, led: Map<string, Deferred<Result>>,
     ): Promise<string[]> {
-        const stored = await Promise.all(ips.map((ip) => this.store!.get(ip, agents.get(ip))));
+        const stored = await this.store!.getAll(ips, agents);
         return ips.filter((ip, i) => {
             const hit = stored[i];
             if (hit === undefined) {

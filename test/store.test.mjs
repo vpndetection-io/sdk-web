@@ -234,6 +234,113 @@ test('a store that throws or rejects reads as a miss, and a failed write is drop
     }
 });
 
+// Fails rather than hangs where a call never settles.
+function soon(promise, ms = 5000) {
+    let timer;
+    const late = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`still waiting after ${ms} ms`)), ms);
+    });
+    return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
+const never = () => new Promise(() => {});
+
+const both = (client) => soon(Promise.all([
+    client.lookup('146.70.116.130'), client.lookupBatch(['146.70.116.131', '146.70.116.132']),
+]));
+
+// Through 2.3.0 a store that never answered held every lookup of that address, the shared request with it.
+test('a get that has not answered within a second reads as a miss', async () => {
+    const server = api();
+    const client = new VPNDetection({ fetch: server.fetch, cache: { store: { get: never, set: () => {} } } });
+
+    const started = Date.now();
+    const [one, batch] = await both(client);
+
+    assert.ok(Date.now() - started >= 900, 'the store was given no time to answer');
+    assert.equal(one.ip, '146.70.116.130');
+    assert.equal(batch.get('146.70.116.132').ip, '146.70.116.132');
+    assert.deepEqual(server.state.paths.sort(), ['/146.70.116.130', '/batch']);
+});
+
+test('a set that never settles holds a lookup for a second at most', async () => {
+    const server = api();
+    const client = new VPNDetection({ fetch: server.fetch, cache: { store: { get: () => undefined, set: never } } });
+
+    const [one, batch] = await both(client);
+
+    assert.equal(one.ip, '146.70.116.130');
+    assert.equal(batch.get('146.70.116.132').ip, '146.70.116.132');
+    assert.equal((await soon(client.lookup('146.70.116.130'))).ip, '146.70.116.130');
+    assert.deepEqual(server.state.paths.sort(), ['/146.70.116.130', '/batch']);
+});
+
+// What the caller does with its answer comes after the store has it.
+test('a set that settles is done before the lookup answers', async () => {
+    const written = [];
+    const set = (key) => new Promise((resolve) => setTimeout(() => {
+        written.push(key);
+        resolve();
+    }, 50));
+    const client = new VPNDetection({ fetch: api().fetch, cache: { store: { get: () => undefined, set: set } } });
+
+    await client.lookup('146.70.116.130');
+    assert.equal(written.length, 1);
+    await client.lookupBatch(['146.70.116.131', '146.70.116.132']);
+    assert.equal(written.length, 3);
+});
+
+// A store that reads one key at a time answers the last of many long after the first was asked for.
+test('a batch keeps what a store holds, however long all of it takes to read', async () => {
+    const ips = Array.from({ length: 700 }, (_, i) => `146.70.${i >> 8}.${i & 255}`);
+    const store = mapStore();
+    await new VPNDetection({ fetch: api().fetch, cache: { store: store } }).lookupBatch(ips);
+
+    let queue = Promise.resolve();
+    const get = (key) => {
+        const read = queue.then(() => new Promise((resolve) => setTimeout(() => resolve(store.entries.get(key)), 2)));
+        queue = read;
+        return read;
+    };
+    const server = api();
+    const client = new VPNDetection({ fetch: server.fetch, cache: { store: { get: get, set: () => {} } } });
+
+    const started = Date.now();
+    const out = await client.lookupBatch(ips);
+
+    assert.ok(Date.now() - started > 1000, 'the reads took no longer than one wait');
+    assert.equal(out.size, ips.length);
+    assert.deepEqual(server.state.paths, [], 'a stored answer was asked for again');
+});
+
+test('a batch over a store that never answers waits for it once', async () => {
+    const ips = Array.from({ length: 700 }, (_, i) => `146.70.${i >> 8}.${i & 255}`);
+    let reads = 0;
+    const get = () => {
+        reads++;
+        return never();
+    };
+    const server = api();
+    const client = new VPNDetection({ fetch: server.fetch, cache: { store: { get: get, set: () => {} } } });
+
+    const out = await soon(client.lookupBatch(ips));
+
+    assert.equal(out.size, ips.length);
+    assert.equal(server.state.batched.flat().length, ips.length);
+    assert.equal(reads, 100, 'the reading went on past a group none of which answered');
+});
+
+test('a get that answers well inside the second is used', async () => {
+    const store = mapStore();
+    await new VPNDetection({ fetch: api().fetch, cache: { store: store } }).lookup('146.70.116.130');
+    const slow = (key) => new Promise((resolve) => setTimeout(() => resolve(store.entries.get(key)), 200));
+    const server = api();
+    const client = new VPNDetection({ fetch: server.fetch, cache: { store: { get: slow, set: () => {} } } });
+
+    assert.equal((await client.lookup('146.70.116.130')).ip, '146.70.116.130');
+    assert.deepEqual(server.state.paths, []);
+});
+
 // What a store hands back is read the way an answer off the wire is: anything
 // that is not a lookup answer is a miss, and the served answer replaces it.
 test('a stored entry that is not a lookup answer is a miss', async () => {
