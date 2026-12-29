@@ -14,8 +14,8 @@ import { OauthApi } from './oauth.js';
 import { isBatch, isBatchError, isEntitlement, isLookup } from './shapes.js';
 import { isCacheStore, lifeMs, storeScope, StoreTier, type CacheStore } from './store.js';
 import {
-    asError, checkBaseUrl, checkConcurrency, checkRetries, checkTimeout, deadline, readable, strictEncode, withoutClientOption,
-    withoutLogin, withRetry,
+    asError, checkBaseUrl, checkConcurrency, checkRetries, checkSignal, checkTimeout, deadline, readable, strictEncode,
+    untilAborted, withoutClientOption, withoutLogin, withRetry,
 } from './transport.js';
 import { toResult, type Result } from './types.js';
 
@@ -107,6 +107,11 @@ export interface CallOptions {
     retries?: number;
     /** How long one attempt may take before it is abandoned, in milliseconds. */
     timeoutMs?: number;
+    /**
+     * Cancels the call: aborting it rejects with `signal.reason` and ends its request and retries, and a
+     * signal already aborted sends nothing. A request other calls are also waiting on goes on for them.
+     */
+    signal?: AbortSignal;
 }
 
 /** Per-call options for `lookup` and `myIp`. */
@@ -121,7 +126,10 @@ export interface LookupOptions extends CallOptions {
     userAgent?: string;
 }
 
-/** Per-call overrides for one batch. Anything omitted falls back to the client's setting. */
+/**
+ * Per-call overrides for one batch. Anything omitted falls back to the client's setting. A batch canceled
+ * by its `signal` rejects as a whole, and sends none of the chunks still waiting.
+ */
 export interface BatchOptions extends CallOptions {
     /** Concurrent batch requests for THIS batch only. */
     concurrency?: number;
@@ -149,6 +157,8 @@ export class VPNDetection {
     // a chunk.
     private readonly cache: LRUCache<string, Result, () => Promise<Result>> | null;
     private readonly store: StoreTier | null;
+    // The requests in flight behind the cache, so the last caller to cancel one can end it.
+    private readonly flights = new Map<string, Flight>();
     private readonly limit: ReturnType<typeof pLimit>;
     private readonly retries: number;
     private readonly timeoutMs: number;
@@ -258,9 +268,11 @@ export class VPNDetection {
         checkTimeout(options.timeoutMs);
         checkRetries(options.retries);
         const agent = checkUserAgent(options.userAgent);
+        const signal = checkSignal(options.signal);
         if (!isWellFormed(ip)) {
             throw illFormed('ip');
         }
+        signal?.throwIfAborted();
         const carried = unmapped(ip);
         if (isBogon(carried)) {
             return bogonResult(carried);
@@ -274,32 +286,72 @@ export class VPNDetection {
         // Raised here, past the cache and the retries: the answer is held and shared like any
         // other, and each read of it raises again.
         if (this.cache === null) {
-            return uncapped(await this.serve(addr, agent, options));
+            return uncapped(await this.serve(addr, agent, options, signal));
         }
-        return uncapped((await this.cache.fetch(cacheKey(addr, agent), {
-            context: () => this.answer(addr, agent, options),
-        }))!);
+        const key = cacheKey(addr, agent);
+        const answer = this.cache.fetch(key, {
+            context: () => this.lead(key, (abandoned) => this.answer(addr, agent, options, abandoned)),
+        });
+        const flight = this.join(key);
+        return uncapped((await untilAborted(answer, signal, () => this.leave(key, flight, signal!.reason)))!);
+    }
+
+    // Starts the request behind a key with none in flight.
+    private lead(key: string, run: (abandoned: AbortSignal) => Promise<Result>): Promise<Result> {
+        const flight: Flight = { waiting: 0, abandoned: new AbortController() };
+        this.flights.set(key, flight);
+        return run(flight.abandoned.signal).finally(() => {
+            if (this.flights.get(key) === flight) {
+                this.flights.delete(key);
+            }
+        });
+    }
+
+    // Counts one more caller waiting on the key's request, if it has one in flight.
+    private join(key: string): Flight | undefined {
+        const flight = this.flights.get(key);
+        if (flight !== undefined) {
+            flight.waiting++;
+        }
+        return flight;
+    }
+
+    // One caller canceled. The last to do so ends the request and takes it out of the cache, so that no
+    // later call joins it and its answer is not kept.
+    private leave(key: string, flight: Flight | undefined, reason: unknown): void {
+        if (flight === undefined || --flight.waiting > 0) {
+            return;
+        }
+        if (this.flights.get(key) === flight) {
+            this.flights.delete(key);
+            this.cache?.delete(key);
+        }
+        flight.abandoned.abort(reason);
     }
 
     // A miss in memory: the store's answer if it holds one, else the API's, kept.
-    private async answer(ip: string, agent: string | undefined, options: CallOptions): Promise<Result> {
+    private async answer(
+        ip: string, agent: string | undefined, options: CallOptions, abandoned: AbortSignal,
+    ): Promise<Result> {
         const stored = await this.store?.get(ip, agent);
         if (stored !== undefined) {
             return stored;
         }
-        const served = await this.serve(ip, agent, options);
+        const served = await this.serve(ip, agent, options, abandoned);
         await this.store?.set(ip, agent, served);
         return served;
     }
 
-    private async serve(ip: string, agent: string | undefined, options: CallOptions): Promise<Result> {
+    private async serve(
+        ip: string, agent: string | undefined, options: CallOptions, cancel: AbortSignal | undefined,
+    ): Promise<Result> {
         const timeoutMs = options.timeoutMs ?? this.timeoutMs;
         return withRetry(options.retries ?? this.retries, async () => {
             const res = await deadline(timeoutMs, (signal) => lookupIp({
                 client: this.client, path: { ip: ip }, signal: signal, ...agentQuery(agent),
-            }));
+            }), cancel);
             return toResult(readable<LookupResponse>(res, isLookup));
-        });
+        }, cancel);
     }
 
     /**
@@ -320,12 +372,13 @@ export class VPNDetection {
         const timeoutMs = checkTimeout(options.timeoutMs) ?? this.timeoutMs;
         const retries = checkRetries(options.retries) ?? this.retries;
         const agent = checkUserAgent(options.userAgent);
+        const cancel = checkSignal(options.signal);
         return uncapped(await withRetry(retries, async () => {
             const res = await deadline(timeoutMs, (signal) => lookupMyIp({
                 client: this.client, signal: signal, ...agentQuery(agent),
-            }));
+            }), cancel);
             return toResult(readable<LookupResponse>(res, isLookup));
-        }));
+        }, cancel));
     }
 
     /**
@@ -347,12 +400,13 @@ export class VPNDetection {
      */
     async myEntitlement(options: CallOptions = {}): Promise<Entitlement> {
         const timeoutMs = checkTimeout(options.timeoutMs) ?? this.timeoutMs;
+        const cancel = checkSignal(options.signal);
         return withRetry(checkRetries(options.retries) ?? this.retries, async () => {
             const res = await deadline(timeoutMs, (signal) => myEntitlement({
                 client: this.client, signal: signal,
-            }));
+            }), cancel);
             return readable<Entitlement>(res, isEntitlement);
-        });
+        }, cancel);
     }
 
     /**
@@ -397,6 +451,8 @@ export class VPNDetection {
         checkTimeout(options.timeoutMs);
         checkRetries(options.retries);
         const agents = checkUserAgents(options.userAgents);
+        const signal = checkSignal(options.signal);
+        signal?.throwIfAborted();
         const asked = [...new Set(checkAddresses(ips))];
         const sent = asked.map(wireAddress);
         const unique = [...new Set(sent)];
@@ -406,8 +462,11 @@ export class VPNDetection {
         // `fetch()` in one synchronous pass: one with a request in flight joins
         // it, and for the rest `fetchMethod` runs at once, which is how this
         // batch learns the addresses it leads before building any chunk.
-        const shared: [string, Promise<Result | undefined>][] = [];
+        const shared: Promise<void>[] = [];
         const led = new Map<string, Deferred<Result>>();
+        const joined: [string, Flight | undefined][] = [];
+        // For each address this batch leads, the signal that nobody waits for it any longer.
+        const abandoned = new Map<string, AbortSignal>();
         for (const ip of unique) {
             // Its own error, never sent: one bad entry cannot lose the rest.
             if (!isWellFormed(ip)) {
@@ -428,46 +487,68 @@ export class VPNDetection {
                 pending.push(ip);
                 continue;
             }
-            shared.push([ip, this.cache.fetch(key, {
+            const answer = this.cache.fetch(key, {
                 context: () => {
                     const landing = deferred<Result>();
                     led.set(ip, landing);
                     pending.push(ip);
-                    return landing.promise;
+                    return this.lead(key, (gone) => {
+                        abandoned.set(ip, gone);
+                        return landing.promise;
+                    });
                 },
-            })]);
-        }
-        const sending = this.store === null ? pending : await this.unstored(pending, agents, led);
-        // A per-call concurrency gets its own limiter; without one the call
-        // would share the instance's budget and silently ignore the override.
-        const limit = concurrency === undefined ? this.limit : pLimit(concurrency);
-        const chunks = batchChunks(sending, agents);
-        await Promise.all([
-            ...chunks.map((chunk) => limit(async () => {
-                const kept: Promise<void>[] = [];
-                for (const [ip, answer] of await this.lookupChunk(chunk, agents, options)) {
-                    const landing = led.get(ip);
-                    if (landing === undefined) {
-                        out.set(ip, answer);
-                    } else if (answer instanceof VPNDetectionError) {
-                        landing.reject(answer);
-                    } else {
-                        landing.resolve(answer);
-                    }
-                    if (this.store !== null && !(answer instanceof VPNDetectionError)) {
-                        kept.push(this.store.set(ip, agents.get(ip), answer));
-                    }
-                }
-                await Promise.all(kept);
-            })),
-            ...shared.map(async ([ip, answer]) => {
-                try {
-                    out.set(ip, (await answer)!);
-                } catch (err) {
+            });
+            joined.push([key, this.join(key)]);
+            // Handled from the start: one may fail while the store is still being read.
+            shared.push(answer.then(
+                (result) => {
+                    out.set(ip, result!);
+                },
+                (err) => {
                     out.set(ip, asError(err));
-                }
-            }),
-        ]);
+                },
+            ));
+        }
+        const send = async () => {
+            const sending = this.store === null ? pending : await this.unstored(pending, agents, led);
+            // A per-call concurrency gets its own limiter; without one the call
+            // would share the instance's budget and silently ignore the override.
+            const limit = concurrency === undefined ? this.limit : pLimit(concurrency);
+            const chunks = batchChunks(sending, agents);
+            await Promise.all([
+                ...chunks.map((chunk) => limit(async () => {
+                    // A canceled batch still asks for what other calls are waiting on, and for no more.
+                    const unwanted = (ip: string) => abandoned.get(ip) ?? signal;
+                    const wanted = chunk.filter((ip) => unwanted(ip)?.aborted !== true);
+                    if (wanted.length === 0) {
+                        return;
+                    }
+                    const cancel = this.cache === null ? signal : allAborted(wanted.map((ip) => abandoned.get(ip)!));
+                    const kept: Promise<void>[] = [];
+                    for (const [ip, answer] of await this.lookupChunk(wanted, agents, options, cancel)) {
+                        const landing = led.get(ip);
+                        if (landing === undefined) {
+                            out.set(ip, answer);
+                        } else if (answer instanceof VPNDetectionError) {
+                            landing.reject(answer);
+                        } else {
+                            landing.resolve(answer);
+                        }
+                        if (this.store !== null && !(answer instanceof VPNDetectionError)
+                            && unwanted(ip)?.aborted !== true) {
+                            kept.push(this.store.set(ip, agents.get(ip), answer));
+                        }
+                    }
+                    await Promise.all(kept);
+                })),
+                ...shared,
+            ]);
+        };
+        await untilAborted(send(), signal, () => {
+            for (const [key, flight] of joined) {
+                this.leave(key, flight, signal!.reason);
+            }
+        });
         // Reinstated in input order, under the addresses as passed: chunks
         // settle in completion order, and a caller iterating the map should see
         // what they passed in. A capped answer is that address's error here, past
@@ -499,7 +580,7 @@ export class VPNDetection {
     // retries exhausted - becomes every address's error, exactly as it would
     // have been had each been looked up alone.
     private async lookupChunk(
-        chunk: string[], agents: Map<string, string>, options: CallOptions,
+        chunk: string[], agents: Map<string, string>, options: CallOptions, cancel: AbortSignal | undefined,
     ): Promise<Map<string, Result | VPNDetectionError>> {
         const out = new Map<string, Result | VPNDetectionError>();
         const timeoutMs = options.timeoutMs ?? this.timeoutMs;
@@ -509,9 +590,9 @@ export class VPNDetection {
             body = await withRetry(options.retries ?? this.retries, async () => {
                 const res = await deadline(timeoutMs, (signal) => lookupBatch({
                     client: this.client, body: request, signal: signal,
-                }));
+                }), cancel);
                 return readable<BatchLookupResponse>(res, isBatch);
-            });
+            }, cancel);
         } catch (err) {
             const failure = asError(err);
             for (const ip of chunk) {
@@ -540,6 +621,27 @@ export class VPNDetection {
         }
         return out;
     }
+}
+
+// The request in flight behind one cache key: how many calls wait on it, and what ends it once the last
+// of them has canceled.
+interface Flight {
+    waiting: number;
+    readonly abandoned: AbortController;
+}
+
+// Aborts once every one of `signals` has: a chunk goes on while any of its addresses is wanted.
+function allAborted(signals: AbortSignal[]): AbortSignal {
+    const controller = new AbortController();
+    let left = signals.length;
+    for (const signal of signals) {
+        signal.addEventListener('abort', () => {
+            if (--left === 0) {
+                controller.abort(signal.reason);
+            }
+        }, { once: true });
+    }
+    return controller.signal;
 }
 
 // The answer, or the error an answer with `cap_reached` true raises.

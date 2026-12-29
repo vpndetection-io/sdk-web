@@ -3,12 +3,14 @@ import { oauthMetadata, oauthRevoke, oauthToken } from './generated/sdk.gen.js';
 import type { TokenRequest } from './generated/types.gen.js';
 
 import { errorFromResponse, oauthErrorFrom, VPNDetectionError } from './errors.js';
-import { checkTimeout, deadline, noResponse, withoutLogin, withRetry, type Res } from './transport.js';
+import { checkSignal, checkTimeout, deadline, noResponse, withoutLogin, withRetry, type Res } from './transport.js';
 
 /** Per-call overrides for one OAuth request. Anything omitted falls back to the client's setting. */
 export interface OauthOptions {
     /** How long one attempt may take before it is abandoned, in milliseconds. */
     timeoutMs?: number;
+    /** Cancels the call: aborting it rejects with `signal.reason`, ending the request and any retries. */
+    signal?: AbortSignal;
 }
 
 /** What an authorization URL asks for beyond what every one carries. A member left out is left out. */
@@ -89,12 +91,13 @@ export class OauthApi {
 
     async metadata(options: OauthOptions = {}): Promise<OauthMetadata> {
         checkTimeout(options.timeoutMs);
+        const cancel = checkSignal(options.signal);
         return withRetry(this.retries, async () => {
             const res = await deadline(options.timeoutMs ?? this.timeoutMs, (signal) => oauthMetadata({
                 client: this.client, signal: signal,
-            }));
+            }), cancel);
             return decode(res, METADATA);
-        });
+        }, cancel);
     }
 
     /**
@@ -139,7 +142,7 @@ export class OauthApi {
         return this.exchange({
             grant_type: 'authorization_code', code: code, redirect_uri: redirectUri,
             client_id: clientId, code_verifier: codeVerifier,
-        }, options.timeoutMs);
+        }, options);
     }
 
     /**
@@ -152,7 +155,7 @@ export class OauthApi {
     ): Promise<TokenResponse> {
         return this.exchange({
             grant_type: 'refresh_token', refresh_token: refreshToken, client_id: clientId,
-        }, options.timeoutMs);
+        }, options);
     }
 
     /**
@@ -178,6 +181,7 @@ export class OauthApi {
      */
     async revoke(clientId: string, token: string, options: OauthOptions = {}): Promise<void> {
         checkTimeout(options.timeoutMs);
+        const cancel = checkSignal(options.signal);
         await withRetry(this.retries, async () => {
             const res = await deadline(options.timeoutMs ?? this.timeoutMs, (signal) => oauthRevoke({
                 client: this.client,
@@ -185,16 +189,17 @@ export class OauthApi {
                 // The answer says nothing, so it is read as text and dropped rather than parsed.
                 parseAs: 'text',
                 signal: signal,
-            }));
+            }), cancel);
             throwIfFailed(res);
-        });
+        }, cancel);
     }
 
-    private async exchange(form: TokenRequest, timeoutMs?: number): Promise<TokenResponse> {
-        checkTimeout(timeoutMs);
-        const res = await deadline(timeoutMs ?? this.timeoutMs, (signal) => oauthToken({
+    private async exchange(form: TokenRequest, options: OauthOptions): Promise<TokenResponse> {
+        checkTimeout(options.timeoutMs);
+        const cancel = checkSignal(options.signal);
+        const res = await deadline(options.timeoutMs ?? this.timeoutMs, (signal) => oauthToken({
             client: this.client, body: form, signal: signal,
-        }));
+        }), cancel);
         return decode(res, TOKEN_RESPONSE);
     }
 }

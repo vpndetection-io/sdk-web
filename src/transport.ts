@@ -166,14 +166,52 @@ export function checkConcurrency(concurrency: number | null | undefined): number
     return concurrency;
 }
 
+/** A `signal` that cannot cancel anything, refused where it is passed. `null` reads as unset. */
+export function checkSignal(signal: unknown): AbortSignal | undefined {
+    if (signal === undefined || signal === null) {
+        return undefined;
+    }
+    const given = signal as AbortSignal;
+    if (typeof given.aborted !== 'boolean' || typeof given.addEventListener !== 'function') {
+        throw new VPNDetectionError('bad_request', 'signal must be an AbortSignal');
+    }
+    return given;
+}
+
+/**
+ * What `promise` settles to, or the signal's reason as soon as it aborts, `stop` run first. For one
+ * caller of work that may go on for others.
+ */
+export function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined, stop?: () => void): Promise<T> {
+    if (signal === undefined) {
+        return promise;
+    }
+    return new Promise<T>((resolve, reject) => {
+        const cancel = () => {
+            stop?.();
+            reject(signal.reason);
+        };
+        if (signal.aborted) {
+            cancel();
+        } else {
+            signal.addEventListener('abort', cancel, { once: true });
+        }
+        void promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', cancel));
+    });
+}
+
 /**
  * Bound one attempt, and report an expiry as our own error rather than the
  * runtime's `TimeoutError`, whose message says nothing about which call gave up.
  *
  * The signal is built per call, so a retried request gets a fresh budget: the
- * bound is per attempt.
+ * bound is per attempt. Aborting `cancel` ends the attempt at once, rejecting with
+ * its reason, and one already aborted sends nothing.
  */
-export async function deadline<T>(timeoutMs: number, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+export async function deadline<T>(
+    timeoutMs: number, fn: (signal: AbortSignal) => Promise<T>, cancel?: AbortSignal,
+): Promise<T> {
+    cancel?.throwIfAborted();
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     // Raced, not left to the signal alone: aborting releases the connection, but
@@ -186,7 +224,7 @@ export async function deadline<T>(timeoutMs: number, fn: (signal: AbortSignal) =
         }, timeoutMs);
     });
     try {
-        return await Promise.race([fn(controller.signal), expiry]);
+        return await untilAborted(Promise.race([fn(controller.signal), expiry]), cancel, () => controller.abort());
     } finally {
         clearTimeout(timer);
     }
@@ -197,10 +235,12 @@ export async function deadline<T>(timeoutMs: number, fn: (signal: AbortSignal) =
 // carrying that header is the only 429 worth retrying, which is why the wait
 // and the retry decision both key off the same field. One past what setTimeout
 // runs as asked is waited out on the backoff alone, still a throttle.
-export async function withRetry<T>(retries: number, fn: () => Promise<T>): Promise<T> {
+export async function withRetry<T>(retries: number, fn: () => Promise<T>, cancel?: AbortSignal): Promise<T> {
     try {
         return await pRetry(fn, {
             retries: retries,
+            // Ends the backoff between two attempts, and the attempts.
+            signal: cancel,
             shouldRetry: ({ error }) => !(error instanceof VPNDetectionError) || error.retryable,
             onFailedAttempt: async ({ error, retriesLeft }) => {
                 // p-retry runs this hook before it checks retriesLeft, so with no
@@ -210,13 +250,24 @@ export async function withRetry<T>(retries: number, fn: () => Promise<T>): Promi
                 }
                 const seconds = error instanceof VPNDetectionError ? error.retryAfterSeconds : undefined;
                 if (seconds !== undefined && seconds > 0 && seconds * 1000 <= MAX_TIMEOUT_MS) {
-                    await new Promise((r) => setTimeout(r, seconds * 1000));
+                    await pause(seconds * 1000, cancel);
                 }
             },
         });
     } catch (err) {
+        // A canceled call rejects with the caller's reason, never as a failure of the API.
+        cancel?.throwIfAborted();
         throw asError(err);
     }
+}
+
+// A wait a cancel ends, its timer with it.
+function pause(ms: number, cancel: AbortSignal | undefined): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const waited = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, ms);
+    });
+    return untilAborted(waited, cancel, () => clearTimeout(timer));
 }
 
 /**

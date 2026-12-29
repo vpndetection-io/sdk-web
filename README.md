@@ -208,6 +208,16 @@ What to do with each is in the [guide to real crawlers](https://docs.vpndetectio
 
 `retries` and `timeoutMs` also go in the options of a single call, and `concurrency` in a batch's.
 
+Every call that makes a request takes a `signal` there too, the sign-in ones included, for an answer nobody wants any more:
+
+```js
+const controller = new AbortController();
+closeButton.addEventListener('click', () => controller.abort());
+const answer = await client.lookup('45.83.91.1', { signal: controller.signal });
+```
+
+Aborting it rejects the call with the signal's `reason` and ends its request and retries, and a batch sends none of the parts still waiting. A lookup that another part of the page is waiting on as well goes on for that part.
+
 ## What the key has left
 
 ```js

@@ -362,6 +362,22 @@ test('every request the client made stayed inside the CORS policy, and nothing e
     assert.deepEqual(problems, []);
 });
 
+test('an aborted signal rejects with its reason, before a request and during one', async () => {
+    const asked = requests.length;
+    const got = await page.evaluate(async (api) => {
+        const { VPNDetection } = await import('/dist/index.js');
+        const client = new VPNDetection({ baseUrl: api, timeoutMs: 5000 });
+        const before = await client.lookup('45.83.91.1', { signal: AbortSignal.abort() }).catch((e) => e.name);
+        const controller = new AbortController();
+        const pending = client.lookup('45.83.91.250', { signal: controller.signal }).catch((e) => e.name);
+        setTimeout(() => controller.abort(), 100);
+        return { before: before, during: await pending };
+    }, API);
+    assert.deepEqual(got, { before: 'AbortError', during: 'AbortError' });
+    assert.deepEqual(requests.slice(asked).map((r) => r.path), ['/45.83.91.250']);
+    assert.deepEqual(problems, []);
+});
+
 // The stand-in API: an answer per path, with the CORS headers the real one sends.
 async function answer(route) {
     const request = route.request();
@@ -397,6 +413,10 @@ async function answer(route) {
     }
     if (url.pathname === '/146.70.116.130') {
         return json(200, { ip: '146.70.116.130', is_relay: false, is_tor: false, cap_reached: true });
+    }
+    // Never answered, for a call to be canceled while it waits.
+    if (url.pathname === '/45.83.91.250') {
+        return;
     }
     if (/^\/45\.83\.91\.\d+$/.test(url.pathname)) {
         return json(200, { ip: url.pathname.slice(1), is_vpn: true });
