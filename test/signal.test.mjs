@@ -246,6 +246,26 @@ test('a canceled batch still asks for what another call waits on, and no more', 
     assert.equal(server.requests.length, 2);
 });
 
+test('a retry after a cancel asks only for what another call still waits on', async () => {
+    const server = held();
+    const client = new VPNDetection({ fetch: server.fetch });
+    const controller = new AbortController();
+    const batch = outcome(client.lookupBatch(MANY.slice(0, 1000), { signal: controller.signal }));
+    await until(() => server.requests.length === 1);
+    const other = outcome(client.lookup(MANY[7]));
+    server.requests[0].answer({ error: 'busy' }, { status: 429, headers: { 'retry-after': '1' } });
+    await tick();
+
+    controller.abort('left');
+    await tick(1500);
+    await until(() => server.requests.length === 2);
+    assert.equal(batch.error, 'left');
+    assert.deepEqual(JSON.parse(server.requests[1].body).ips, [MANY[7]]);
+    server.requests[1].answer(batchAnswer(server.requests[1]));
+    await until(() => other.done);
+    assert.equal(other.value.ip, MANY[7]);
+});
+
 test('a lookup canceled on a batch\'s address leaves the batch alone, and the reverse', async () => {
     const server = held();
     const client = new VPNDetection({ fetch: server.fetch });

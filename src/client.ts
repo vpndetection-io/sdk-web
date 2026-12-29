@@ -524,8 +524,9 @@ export class VPNDetection {
                         return;
                     }
                     const cancel = this.cache === null ? signal : allAborted(wanted.map((ip) => abandoned.get(ip)!));
+                    const still = () => wanted.filter((ip) => unwanted(ip)?.aborted !== true);
                     const kept: Promise<void>[] = [];
-                    for (const [ip, answer] of await this.lookupChunk(wanted, agents, options, cancel)) {
+                    for (const [ip, answer] of await this.lookupChunk(wanted, still, agents, options, cancel)) {
                         const landing = led.get(ip);
                         if (landing === undefined) {
                             out.set(ip, answer);
@@ -580,16 +581,17 @@ export class VPNDetection {
     // retries exhausted - becomes every address's error, exactly as it would
     // have been had each been looked up alone.
     private async lookupChunk(
-        chunk: string[], agents: Map<string, string>, options: CallOptions, cancel: AbortSignal | undefined,
+        chunk: string[], still: () => string[], agents: Map<string, string>, options: CallOptions,
+        cancel: AbortSignal | undefined,
     ): Promise<Map<string, Result | VPNDetectionError>> {
         const out = new Map<string, Result | VPNDetectionError>();
         const timeoutMs = options.timeoutMs ?? this.timeoutMs;
-        const request = batchRequest(chunk, agents);
         let body: BatchLookupResponse;
         try {
             body = await withRetry(options.retries ?? this.retries, async () => {
                 const res = await deadline(timeoutMs, (signal) => lookupBatch({
-                    client: this.client, body: request, signal: signal,
+                    // Read on each attempt: a retry asks for nothing a cancel has since dropped.
+                    client: this.client, body: batchRequest(still(), agents), signal: signal,
                 }), cancel);
                 return readable<BatchLookupResponse>(res, isBatch);
             }, cancel);
